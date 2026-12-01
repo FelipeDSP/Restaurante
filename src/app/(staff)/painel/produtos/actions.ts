@@ -20,7 +20,9 @@ const gruposSchema = z.preprocess((valor) => {
   }
 }, z.array(id, { error: "Grupos inválidos." }).max(30));
 
-// Rota de preparo (campo oculto com JSON): praças distintas, ordem de 1 a 10.
+const nomeCategoriaSchema = z.object({ nome: textoObrigatorio("o nome", 80) });
+
+// Rota de preparo (campo oculto com JSON): setores distintos, ordem de 1 a 10.
 const etapasSchema = z.preprocess(
   (valor) => {
     try {
@@ -32,7 +34,7 @@ const etapasSchema = z.preprocess(
   z
     .array(z.object({ estacao_id: id, ordem: z.number().int().min(1).max(10) }), { error: "Rota de preparo inválida." })
     .max(10)
-    .refine((lista) => new Set(lista.map((e) => e.estacao_id)).size === lista.length, "Cada praça só pode aparecer uma vez."),
+    .refine((lista) => new Set(lista.map((e) => e.estacao_id)).size === lista.length, "Cada setor só pode aparecer uma vez."),
 );
 
 // Cardápios por horário ligados ao produto (campo oculto com JSON de ids).
@@ -384,4 +386,21 @@ export async function excluirProduto(produtoId: string): Promise<ResultadoAcao> 
   }
 
   redirect("/painel/produtos");
+}
+
+// Criada de dentro do formulário de produto (sem sair da tela): devolve o id para já selecionar.
+export async function criarCategoriaRapida(nome: string): Promise<{ ok: boolean; mensagem?: string; id?: string }> {
+  const acesso = await exigirPermissao("painel", "cardapio");
+  const dados = nomeCategoriaSchema.safeParse({ nome });
+  if (!dados.success) return { ok: false, mensagem: dados.error.issues[0]?.message ?? "Informe o nome." };
+
+  const supabase = await createClient();
+  const ordem = await proximaOrdem(supabase, "categorias", acesso.restaurante.id);
+  const { data, error } = await supabase
+    .from("categorias")
+    .insert({ restaurante_id: acesso.restaurante.id, nome: dados.data.nome, ordem })
+    .select("id")
+    .single();
+  if (error) return { ok: false, mensagem: mensagemErroBanco(error) };
+  return { ok: true, id: data.id, mensagem: `Categoria ${dados.data.nome} criada.` };
 }

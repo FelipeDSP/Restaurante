@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { type AdicionalEscolhido, type GrupoAdicionais, resumoAdicionais, validarEscolha } from "@/lib/adicionais";
 import { centavosDeTexto, formatarBRL } from "@/lib/dinheiro";
+import { chaveBairro } from "@/lib/endereco";
 import { useChaveDeEnvio } from "@/lib/envio";
 import { formatarTelefone } from "@/lib/telefone";
 import { cn } from "@/lib/utils";
@@ -20,11 +21,26 @@ import type { ContaCliente, EnderecoSalvo } from "../conta";
 import { type CupomValido, enviarPedido, validarCupom } from "./actions";
 import type { EnderecoCep } from "@/app/api/cep/[cep]/route";
 
-import { FORM_VAZIO, FORMAS, type FormCheckout, temDadosSalvos, useDadosCliente } from "./dados-cliente";
+import { FORM_SEM_ENDERECO, FORM_VAZIO, FORMAS, type FormCheckout, temDadosSalvos, useDadosCliente } from "./dados-cliente";
 
 type Props = {
   // taxaModo "fixa": um valor para qualquer endereço; o cliente informa CEP e bairro.
-  restaurante: { id: string; slug: string; pedidoMinimo: number; taxaModo: "fixa" | "bairro"; taxaFixa: number; cidade: string | null };
+  restaurante: {
+    id: string;
+    slug: string;
+    pedidoMinimo: number;
+    taxaModo: "fixa" | "bairro";
+    taxaFixa: number;
+    cidade: string | null;
+    // Onde o cliente vai buscar, e em quanto tempo fica pronto (retirada no local).
+    enderecoDoLocal: string | null;
+    tempoRetiradaMin: number | null;
+    // Modo bairro: o que se cobra de quem não está na lista (null = não entrega fora dela).
+    taxaOutrosBairros: number | null;
+  };
+  // De que jeitos o restaurante está recebendo agora. Um dos dois pode estar desligado.
+  podeEntregar: boolean;
+  podeRetirar: boolean;
   aberto: boolean;
   mensagemFechado: string | null;
   bairros: { id: string; nome: string; taxa: number }[];
@@ -60,7 +76,17 @@ function Erro({ texto }: { texto?: string }) {
   ) : null;
 }
 
-export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produtosDisponiveis, conta, podeEntrar }: Props) {
+export function Checkout({
+  restaurante,
+  podeEntregar,
+  podeRetirar,
+  aberto,
+  mensagemFechado,
+  bairros,
+  produtosDisponiveis,
+  conta,
+  podeEntrar,
+}: Props) {
   const router = useRouter();
   const { itens, alterarQuantidade, alterarObservacao, atualizarDados, limpar } = useCarrinho(restaurante.id);
   const [cupom, setCupom] = useState<CupomValido | null>(null);
@@ -81,12 +107,18 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
   // Enquanto o cliente não mexe, o que está nos campos veio de um pedido anterior
   // (aparelho emprestado: "Não é você?"). O aparelho só é lido depois da hidratação.
   const [editou, setEditou] = useState(false);
+  // Receber em casa ou retirar. O rascunho lembra a escolha; se o restaurante desligou o jeito
+  // escolhido desde o último pedido, cai no que está ligado.
+  const tipo: FormCheckout["tipo"] = podeRetirar && (form.tipo === "retirada" || !podeEntregar) ? "retirada" : "entrega";
+  const retirando = tipo === "retirada";
+  const escolherTipo = (novo: FormCheckout["tipo"]) => {
+    setEditou(true);
+    setForm((f) => ({ ...f, tipo: novo }));
+  };
   const fixa = restaurante.taxaModo === "fixa";
   // Endereço salvo que ainda serve: na taxa fixa, todos; por bairro, só os de bairros atendidos.
-  const enderecoServe = useCallback(
-    (e: EnderecoSalvo) => (fixa ? Boolean(e.bairro || e.bairroId) : bairros.some((b) => b.id === e.bairroId)),
-    [fixa, bairros],
-  );
+  // Serve se dá para saber o bairro: é por ele que a taxa sai, nos dois modos.
+  const enderecoServe = useCallback((e: EnderecoSalvo) => Boolean(e.bairro || e.bairroId), []);
 
   // Com a conta: nome, telefone e o último endereço usado vêm da conta (o aparelho pode ter os
   // dados de outra pessoa). Uma vez por aba, para não desfazer o que o cliente mudar depois.
@@ -108,11 +140,19 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
     }));
   }, [conta, enderecoServe, setForm, restaurante.id]);
   const enderecosDaConta = (conta?.enderecos ?? []).filter(enderecoServe);
+  // "Usar outro endereço": abre os campos à mão mesmo tendo salvos. Volta a fechar quando a
+  // pessoa escolhe um da lista.
+  const [outroEndereco, setOutroEndereco] = useState(false);
   const enderecoAtual = (e: EnderecoSalvo) =>
-    (fixa ? form.bairroTexto.trim().toLowerCase() === (e.bairro ?? "").toLowerCase() : form.bairroId === e.bairroId) &&
+    chaveBairro(form.bairroTexto) === chaveBairro(e.bairro) &&
     form.rua.trim().toLowerCase() === e.rua.toLowerCase() &&
     form.numero.trim().toLowerCase() === e.numero.toLowerCase() &&
     form.complemento.trim().toLowerCase() === (e.complemento ?? "").toLowerCase();
+  const salvoEscolhido = enderecosDaConta.find(enderecoAtual);
+  // Com um endereço salvo escolhido, os campos ficam fora do caminho — como em qualquer app de
+  // comida. Antes a lista só aparecia com dois ou mais, e quem tinha um via os campos
+  // preenchidos sem saber de onde vieram nem como trocar.
+  const camposDeEndereco = !retirando && (outroEndereco || !salvoEscolhido);
 
   // Itens que saíram do cardápio (ou mudaram de preço/opções) desde que foram para o carrinho.
   const situacoes = useMemo(
@@ -133,14 +173,31 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
   }, [situacoes, atualizarDados]);
 
   const subtotal = validos.reduce((soma, i) => soma + precoUnitario(i) * i.quantidade, 0);
-  const bairro = bairros.find((b) => b.id === form.bairroId);
-  const taxa = fixa ? restaurante.taxaFixa : (bairro?.taxa ?? 0);
-  const taxaDefinida = fixa || Boolean(bairro);
+  // Taxa por bairro: o bairro vem do CEP (ou do que o cliente corrigir) e casa com a lista do
+  // restaurante — sem select com os preços à mostra, que era um convite a escolher o mais barato.
+  // Quem decide de verdade é o banco, com a mesma conta, ao criar o pedido.
+  const bairro = fixa ? undefined : bairros.find((b) => chaveBairro(b.nome) === chaveBairro(form.bairroTexto));
+  const foraDaLista = !fixa && !retirando && Boolean(chaveBairro(form.bairroTexto)) && !bairro;
+  const naoAtende = foraDaLista && restaurante.taxaOutrosBairros === null;
+  // Sem bairro ainda (o cliente não digitou o CEP): a taxa fica em aberto — e fora do total,
+  // senão o rodapé mostra um valor que ninguém escolheu.
+  const taxaDefinida = retirando || fixa || Boolean(chaveBairro(form.bairroTexto));
+  const taxa = retirando
+    ? 0
+    : fixa
+      ? restaurante.taxaFixa
+      : taxaDefinida
+        ? (bairro?.taxa ?? restaurante.taxaOutrosBairros ?? 0)
+        : 0;
   // Endereço de outra cidade (o CEP diz qual): avisa, sem bloquear (o restaurante confirma).
   const outraCidade =
-    fixa && restaurante.cidade && form.cidade && normalizarCidade(form.cidade) !== normalizarCidade(restaurante.cidade) ? form.cidade : null;
+    !retirando && fixa && restaurante.cidade && form.cidade && normalizarCidade(form.cidade) !== normalizarCidade(restaurante.cidade)
+      ? form.cidade
+      : null;
   // Cupom: o desconto aparece já aqui; o banco calcula de novo ao criar o pedido.
-  const cupomVale = cupom !== null && subtotal >= cupom.pedidoMinimo;
+  // Frete grátis não desconta nada em pedido para retirar — e o banco recusa, então avisa antes.
+  const cupomSoEntrega = cupom?.tipo === "frete" && retirando;
+  const cupomVale = cupom !== null && subtotal >= cupom.pedidoMinimo && !cupomSoEntrega;
   const desconto = !cupomVale
     ? 0
     : cupom.tipo === "percentual"
@@ -151,7 +208,8 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
           ? taxa
           : 0;
   const total = subtotal + taxa - desconto;
-  const faltaMinimo = Math.max(0, restaurante.pedidoMinimo - subtotal);
+  // O mínimo existe por causa da viagem do entregador: quem vem buscar leva o que quiser.
+  const faltaMinimo = retirando ? 0 : Math.max(0, restaurante.pedidoMinimo - subtotal);
   const troco = form.forma === "dinheiro" && form.trocoPara ? centavosDeTexto(form.trocoPara) : null;
 
   const alterar = (campo: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -168,6 +226,7 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
     setErros({});
     const dados = {
       ...form,
+      tipo,
       itens: validos.map((i) => ({
         produtoId: i.produtoId,
         quantidade: i.quantidade,
@@ -294,8 +353,43 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
 
       <section aria-labelledby="titulo-entrega" className="flex flex-col gap-3 rounded-xl bg-background p-4 shadow-sm">
         <h2 id="titulo-entrega" className="font-semibold">
-          Entrega
+          {podeEntregar && podeRetirar ? "Como você quer receber" : retirando ? "Retirar no local" : "Entrega"}
         </h2>
+        {/* Só aparece quando há escolha: com um dos jeitos desligado, o título já diz tudo. */}
+        {podeEntregar && podeRetirar ? (
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Como você quer receber">
+            {(
+              [
+                { valor: "entrega", rotulo: "Receber em casa" },
+                { valor: "retirada", rotulo: "Retirar no local" },
+              ] as const
+            ).map((o) => (
+              <Button
+                key={o.valor}
+                type="button"
+                role="radio"
+                aria-checked={tipo === o.valor}
+                variant={tipo === o.valor ? "default" : "outline"}
+                className="h-12"
+                onClick={() => escolherTipo(o.valor)}
+              >
+                {o.rotulo}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {retirando ? (
+          <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
+            <span className="font-medium text-foreground">
+              {restaurante.enderecoDoLocal ? `Retirar em ${restaurante.enderecoDoLocal}` : "Retirar no restaurante"}
+            </span>
+            <span className="text-muted-foreground">
+              {restaurante.tempoRetiradaMin
+                ? `Fica pronto em cerca de ${restaurante.tempoRetiradaMin} min. Avisamos aqui quando estiver pronto.`
+                : "Avisamos aqui quando o pedido estiver pronto."}
+            </span>
+          </div>
+        ) : null}
         {conta ? (
           <p className="text-sm text-muted-foreground">
             Pedindo como <strong className="text-foreground">{conta.nome}</strong>. O endereço fica salvo na sua conta.
@@ -311,28 +405,78 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
             para salvar seus dados e acompanhar os pedidos em qualquer aparelho (opcional).
           </p>
         ) : null}
-        {enderecosDaConta.length > 1 ? (
-          <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium">Seus endereços</span>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Endereços usados">
-              {enderecosDaConta.map((e) => (
-                <Button
-                  key={e.id}
-                  type="button"
-                  variant={enderecoAtual(e) ? "default" : "outline"}
-                  aria-pressed={enderecoAtual(e)}
-                  className="h-auto min-h-11 max-w-full justify-start whitespace-normal text-left"
-                  onClick={() => {
-                    setEditou(true);
-                    setForm((f) => ({ ...f, ...camposDoEndereco(e) }));
-                  }}
-                >
-                  {[`${e.rua}, ${e.numero}`, e.complemento].filter(Boolean).join(" · ")}
-                </Button>
-              ))}
+        {retirando || enderecosDaConta.length === 0 ? null : (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">Entregar em</span>
+            <div className="flex flex-col gap-2" role="radiogroup" aria-label="Endereços salvos">
+              {enderecosDaConta.map((e) => {
+                const escolhido = !outroEndereco && enderecoAtual(e);
+                return (
+                  <button
+                    key={e.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={escolhido}
+                    onClick={() => {
+                      setEditou(true);
+                      setOutroEndereco(false);
+                      setForm((f) => ({ ...f, ...camposDoEndereco(e) }));
+                    }}
+                    className={cn(
+                      "flex min-h-11 items-start gap-3 rounded-xl border p-3 text-left text-sm",
+                      escolhido ? "border-[var(--cor-primaria)] bg-[var(--cor-primaria)]/5" : "hover:bg-muted",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2",
+                        escolhido ? "border-[var(--cor-primaria)]" : "border-muted-foreground/40",
+                      )}
+                    >
+                      {escolhido ? <span className="size-2.5 rounded-full bg-[var(--cor-primaria)]" /> : null}
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="font-medium">
+                        {e.apelido ? `${e.apelido} · ` : ""}
+                        {e.rua}, {e.numero}
+                        {e.complemento ? ` · ${e.complemento}` : ""}
+                      </span>
+                      <span className="text-muted-foreground">{[e.bairro, e.cidade].filter(Boolean).join(" · ")}</span>
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={camposDeEndereco}
+                onClick={() => {
+                  setEditou(true);
+                  setOutroEndereco(true);
+                  setForm((f) => ({ ...f, ...FORM_SEM_ENDERECO }));
+                }}
+                className={cn(
+                  "flex min-h-11 items-center gap-2 rounded-xl border border-dashed p-3 text-left text-sm font-medium",
+                  camposDeEndereco ? "border-[var(--cor-primaria)] bg-[var(--cor-primaria)]/5" : "hover:bg-muted",
+                )}
+              >
+                <Plus className="size-4 shrink-0" aria-hidden />
+                Entregar em outro endereço
+              </button>
             </div>
+            {/* O apelido de cada endereço se dá em Minha conta: aqui a pessoa está pedindo. */}
+            {enderecosDaConta.some((e) => !e.apelido) ? (
+              <p className="text-xs text-muted-foreground">
+                Dá para dar nome a cada endereço (Casa, Trabalho) em{" "}
+                <Link href={`/${restaurante.slug}/conta`} className="underline underline-offset-4">
+                  Minha conta
+                </Link>
+                .
+              </p>
+            ) : null}
           </div>
-        ) : null}
+        )}
         {!conta && !editou && temDadosSalvos(form) ? (
           <p className="flex flex-wrap items-center gap-x-2 rounded-lg bg-muted p-2 text-sm text-muted-foreground">
             Preenchido com os dados salvos neste aparelho.
@@ -364,7 +508,7 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
           />
           <Erro texto={erros.telefone} />
         </label>
-        {fixa ? (
+        {!camposDeEndereco ? null : (
           <CampoCep
             form={form}
             erro={erros.cep}
@@ -384,26 +528,8 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
               }));
             }}
           />
-        ) : null}
-        {fixa ? null : (
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Bairro
-          <select
-            value={form.bairroId}
-            onChange={alterar("bairroId")}
-            className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
-            aria-invalid={!!erros.bairroId}
-          >
-            <option value="">Escolha o bairro</option>
-            {bairros.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.nome} · taxa {formatarBRL(b.taxa)}
-              </option>
-            ))}
-          </select>
-          <Erro texto={erros.bairroId} />
-        </label>
         )}
+        {!camposDeEndereco ? null : (
         <div className="grid grid-cols-[1fr_6rem] gap-2">
           <label className="flex flex-col gap-1 text-sm font-medium">
             Rua
@@ -416,7 +542,8 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
             <Erro texto={erros.numero} />
           </label>
         </div>
-        {fixa ? (
+        )}
+        {!camposDeEndereco ? null : (
           <div className="grid grid-cols-[1fr_8rem] gap-2">
             <label className="flex flex-col gap-1 text-sm font-medium">
               Bairro
@@ -428,25 +555,39 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
               <Input value={form.cidade} onChange={alterar("cidade")} autoComplete="address-level2" className="h-11" />
             </label>
           </div>
+        )}
+        {/* O que vai ser cobrado neste bairro, dito antes de pedir. */}
+        {naoAtende ? (
+          <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm font-medium text-red-900">
+            Ainda não entregamos no bairro {form.bairroTexto.trim()}. Fale com o restaurante antes de pedir.
+          </p>
+        ) : foraDaLista ? (
+          <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
+            {form.bairroTexto.trim()} fica fora da nossa área: a entrega sai por {formatarBRL(taxa)}.
+          </p>
         ) : null}
         {outraCidade ? (
           <p role="status" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
             Esse endereço é em {outraCidade}. Confira se entregamos aí antes de pedir.
           </p>
         ) : null}
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Complemento
-          <Input value={form.complemento} onChange={alterar("complemento")} autoComplete="address-line2" placeholder="Apto, bloco, casa…" className="h-11" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Ponto de referência
-          <Input value={form.referencia} onChange={alterar("referencia")} className="h-11" />
-        </label>
+        {!camposDeEndereco ? null : (
+          <>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Complemento
+              <Input value={form.complemento} onChange={alterar("complemento")} autoComplete="address-line2" placeholder="Apto, bloco, casa…" className="h-11" />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Ponto de referência
+              <Input value={form.referencia} onChange={alterar("referencia")} className="h-11" />
+            </label>
+          </>
+        )}
       </section>
 
       <section aria-labelledby="titulo-pagamento" className="flex flex-col gap-3 rounded-xl bg-background p-4 shadow-sm">
         <h2 id="titulo-pagamento" className="font-semibold">
-          Pagamento na entrega
+          {retirando ? "Pagamento na retirada" : "Pagamento na entrega"}
         </h2>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Forma de pagamento">
           {FORMAS.map((f) => (
@@ -491,15 +632,21 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
           <span>Subtotal</span>
           <span className="tabular-nums">{formatarBRL(subtotal)}</span>
         </div>
-        <div className="flex justify-between text-sm">
-          <span>Taxa de entrega</span>
-          <span className="tabular-nums">{taxaDefinida ? (taxa === 0 ? "Grátis" : formatarBRL(taxa)) : "escolha o bairro"}</span>
-        </div>
+        {retirando ? null : (
+          <div className="flex justify-between text-sm">
+            <span>Taxa de entrega{bairro ? ` · ${bairro.nome}` : ""}</span>
+            <span className="tabular-nums">{taxaDefinida ? (taxa === 0 ? "Grátis" : formatarBRL(taxa)) : "informe o CEP"}</span>
+          </div>
+        )}
         {cupom ? (
           <div className="flex justify-between text-sm text-green-700">
             <span>
               Cupom {cupom.codigo}
-              {!cupomVale ? <span className="block text-amber-700">Vale a partir de {formatarBRL(cupom.pedidoMinimo)} em itens</span> : null}
+              {cupomSoEntrega ? (
+                <span className="block text-amber-700">Este cupom é de frete grátis e vale só para entrega</span>
+              ) : !cupomVale ? (
+                <span className="block text-amber-700">Vale a partir de {formatarBRL(cupom.pedidoMinimo)} em itens</span>
+              ) : null}
             </span>
             <span className="flex items-center gap-2">
               <span className="tabular-nums">{cupomVale ? `− ${formatarBRL(desconto)}` : "—"}</span>
@@ -533,9 +680,17 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
           <Button
             type="submit"
             className={cn("h-14 w-full justify-between text-base")}
-            disabled={enviando || !aberto || faltaMinimo > 0 || validos.length === 0}
+            disabled={enviando || !aberto || faltaMinimo > 0 || validos.length === 0 || naoAtende || (!retirando && !taxaDefinida)}
           >
-            <span>{enviando ? "Enviando pedido..." : aberto ? "Fazer pedido" : "Fechado no momento"}</span>
+            <span>
+              {enviando
+                ? "Enviando pedido..."
+                : !aberto
+                  ? "Fechado no momento"
+                  : naoAtende
+                    ? "Fora da área de entrega"
+                    : "Fazer pedido"}
+            </span>
             <span className="tabular-nums">{formatarBRL(total)}</span>
           </Button>
         </div>
@@ -546,7 +701,6 @@ export function Checkout({ restaurante, aberto, mensagemFechado, bairros, produt
 
 function camposDoEndereco(e: EnderecoSalvo) {
   return {
-    bairroId: e.bairroId ?? "",
     bairroTexto: e.bairro ?? "",
     cep: e.cep ? `${e.cep.slice(0, 5)}-${e.cep.slice(5)}` : "",
     cidade: e.cidade ?? "",

@@ -12,6 +12,7 @@ import {
   checkbox,
   dadosDoFormulario,
   dinheiro,
+  dinheiroOpcional,
   inteiroOpcional,
   textoObrigatorio,
   textoOpcional,
@@ -72,10 +73,14 @@ export async function salvarRestaurante(_estado: ResultadoAcao, formData: FormDa
     facebook: arroba(/^[A-Za-z0-9._-]{1,50}$/, "Facebook"),
     fuso_horario: fusoSchema,
     aceita_delivery: checkbox,
+    aceita_retirada: checkbox,
     pedido_minimo: dinheiro("Pedido mínimo"),
     taxa_entrega_modo: z.enum(["fixa", "bairro"]),
     taxa_entrega_fixa: dinheiro("Taxa de entrega"),
+    // Em branco = não entrega fora da lista de bairros.
+    taxa_outros_bairros: dinheiroOpcional("Taxa para outros bairros"),
     tempo_estimado_entrega_min: inteiroOpcional,
+    tempo_estimado_retirada_min: inteiroOpcional,
     servico_percentual: z.coerce.number().int("Taxa de serviço: use um número inteiro.").min(0).max(30, "Taxa de serviço: no máximo 30%."),
     couvert_valor: dinheiro("Couvert"),
     // "0,5,6" = domingo, sexta e sábado.
@@ -101,6 +106,7 @@ export async function salvarRestaurante(_estado: ResultadoAcao, formData: FormDa
       endereco: { rua, numero, bairro, complemento, cidade, uf: uf?.toUpperCase() ?? null },
       horarios: horariosValidos.data,
       tempo_estimado_entrega_min: resto.tempo_estimado_entrega_min || null,
+      tempo_estimado_retirada_min: resto.tempo_estimado_retirada_min || null,
     })
     .eq("id", acesso.restaurante.id);
 

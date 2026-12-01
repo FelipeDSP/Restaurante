@@ -742,7 +742,7 @@ begin
       'pix', jsonb_build_array(jsonb_build_object('produto_id', v_produto_a2, 'quantidade', 1)));
     perform pg_temp.ok(false, 'delivery recusa bairro de outro restaurante');
   exception when others then
-    perform pg_temp.ok(sqlerrm = 'Bairro não atendido.', 'delivery recusa bairro de outro restaurante');
+    perform pg_temp.ok(sqlerrm = 'Informe o bairro.', 'delivery recusa bairro de outro restaurante');
   end;
   begin
     perform public.criar_pedido_delivery(a, 'Maria', '69999991234', v_bairro_a, '{"rua": "R", "numero": "1"}',
@@ -1533,7 +1533,7 @@ begin
       jsonb_build_array(jsonb_build_object('produto_id', md5('brasa-espetinhos/Burgers/Burger artesanal')::uuid, 'quantidade', 1)));
     perform pg_temp.ok(false, 'por bairro: exige bairro da lista');
   exception when others then
-    perform pg_temp.ok(sqlerrm like 'Bairro não atendido%', 'por bairro: exige bairro da lista');
+    perform pg_temp.ok(sqlerrm like '%não entregamos no bairro Qualquer%', 'por bairro: exige bairro da lista');
   end;
 
   perform pg_temp.entrar('garcom1.brasa@exemplo.com');
@@ -3758,6 +3758,320 @@ begin
   exception when others then
     perform pg_temp.ok(true, 'site: o @ do Instagram não aceita URL');
   end;
+  perform pg_temp.admin();
+end;
+$$;
+
+-- ======================================================================
+-- Retirar no local
+-- ======================================================================
+do $$
+declare
+  a constant uuid := md5('brasa-espetinhos')::uuid;
+  v_produto constant uuid := md5('brasa-espetinhos/Espetos/Espeto de carne')::uuid;
+  v_bairro uuid;
+  v_cupom_frete uuid;
+  v_json jsonb;
+  v_pedido uuid;
+  v_erro text;
+  v_disp jsonb;
+begin
+  perform pg_temp.admin();
+  select id into v_bairro from public.bairros_entrega where restaurante_id = a and ativo limit 1;
+  if not exists (select 1 from public.caixa_sessoes where restaurante_id = a and fechada_em is null) then
+    insert into public.caixa_sessoes (restaurante_id, valor_inicial) values (a, 0);
+  end if;
+
+  -- Começa desligada: restaurante que nunca ouviu falar de retirada continua igual.
+  perform pg_temp.anonimo();
+  v_disp := public.consultar_disponibilidade_delivery(a);
+  perform pg_temp.ok((v_disp ->> 'retirada')::boolean is false and (v_disp ->> 'entrega')::boolean,
+    'retirada: nasce desligada e a entrega continua ligada');
+
+  begin
+    perform public.criar_pedido_delivery(a, 'Ze', '69999990000', null, null, 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)),
+      null, null, null, null, null, 'retirada');
+    perform pg_temp.ok(false, 'retirada: desligada, o site recusa');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%nao esta aceitando retirada%' or sqlerrm like '%não está aceitando retirada%',
+      'retirada: desligada, o site recusa');
+  end;
+
+  -- O dono liga.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set aceita_retirada = true, tempo_estimado_retirada_min = 20 where id = a;
+  perform pg_temp.ok((select aceita_retirada from public.restaurantes where id = a), 'retirada: o dono liga');
+
+  perform pg_temp.entrar('garcom1.brasa@exemplo.com');
+  update public.restaurantes set aceita_retirada = false where id = a;
+  perform pg_temp.admin();
+  perform pg_temp.ok((select aceita_retirada from public.restaurantes where id = a), 'retirada: garcom nao desliga');
+
+  -- Pedido para retirar: sem endereço, sem bairro, sem taxa.
+  perform pg_temp.anonimo();
+  v_json := public.criar_pedido_delivery(a, 'Ze do Balcao', '69999991100', null, null, 'pix',
+    jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)),
+    null, null, null, null, null, 'retirada');
+  v_pedido := (v_json ->> 'id')::uuid;
+  perform pg_temp.admin();
+  perform pg_temp.ok(
+    (select tipo_entrega = 'retirada' and taxa_entrega = 0 and bairro_id is null and endereco is null
+     from public.pedidos where id = v_pedido),
+    'retirada: sem endereco, sem bairro e sem taxa');
+  perform pg_temp.ok((select origem = 'delivery' from public.pedidos where id = v_pedido),
+    'retirada: continua sendo pedido do site (origem delivery)');
+
+  -- O acompanhamento diz ao cliente que é retirada, com o tempo de preparo.
+  v_json := public.consultar_pedido_publico(v_pedido);
+  perform pg_temp.ok(v_json ->> 'tipo_entrega' = 'retirada' and (v_json ->> 'tempo_estimado_entrega_min')::int = 20,
+    'retirada: o acompanhamento mostra o tipo e o tempo de preparo');
+
+  -- Pedido mínimo não vale (o mínimo existe por causa da viagem do entregador).
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set pedido_minimo = 100000 where id = a;
+  perform pg_temp.anonimo();
+  begin
+    perform public.criar_pedido_delivery(a, 'Ze', '69999991111', v_bairro, '{"rua": "R", "numero": "1", "bairro": "Centro"}', 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+    perform pg_temp.ok(false, 'retirada: o minimo continua valendo para entrega');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%nimo%', 'retirada: o minimo continua valendo para entrega');
+  end;
+  v_erro := null;
+  begin
+    perform public.criar_pedido_delivery(a, 'Ze', '69999991112', null, null, 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)),
+      null, null, null, null, null, 'retirada');
+  exception when others then
+    v_erro := sqlerrm;
+  end;
+  perform pg_temp.ok(v_erro is null, 'retirada: nao tem pedido minimo');
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set pedido_minimo = 0 where id = a;
+
+  -- Cupom de frete grátis não vale para quem vem buscar.
+  insert into public.cupons (restaurante_id, codigo, tipo, valor)
+  values (a, 'FRETEZERO', 'frete', 0) returning id into v_cupom_frete;
+  perform pg_temp.anonimo();
+  begin
+    perform public.criar_pedido_delivery(a, 'Ze', '69999991113', null, null, 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)),
+      null, null, null, null, 'FRETEZERO', 'retirada');
+    perform pg_temp.ok(false, 'retirada: cupom de frete gratis e recusado');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%(cupom)', 'retirada: cupom de frete gratis e recusado');
+  end;
+
+  -- Andamento: não sai para entrega, e não tem entregador.
+  perform pg_temp.entrar('caixa.brasa@exemplo.com');
+  update public.pedidos set status = 'em_preparo' where id = v_pedido;
+  begin
+    update public.pedidos set status = 'saiu_entrega' where id = v_pedido;
+    perform pg_temp.ok(false, 'retirada: nao sai para entrega');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%retirar no local%', 'retirada: nao sai para entrega');
+  end;
+  begin
+    update public.pedidos set entregador_id = (select id from public.entregadores where restaurante_id = a limit 1)
+    where id = v_pedido;
+    perform pg_temp.ok(false, 'retirada: nao tem entregador');
+  exception when others then
+    perform pg_temp.ok(true, 'retirada: nao tem entregador');
+  end;
+  update public.pedidos set status = 'pronto' where id = v_pedido;
+  update public.pedidos set status = 'entregue' where id = v_pedido;
+  perform pg_temp.ok((select status from public.pedidos where id = v_pedido) = 'entregue',
+    'retirada: recebido > em preparo > pronto > entregue');
+
+  -- O jeito de receber não muda depois de enviado.
+  perform pg_temp.admin();
+  begin
+    update public.pedidos set tipo_entrega = 'entrega' where id = v_pedido;
+    perform pg_temp.ok(false, 'retirada: o tipo nao muda depois de criado');
+  exception when others then
+    perform pg_temp.ok(true, 'retirada: o tipo nao muda depois de criado');
+  end;
+
+  -- Só retirada: o site continua aberto com o delivery desligado.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set aceita_delivery = false where id = a;
+  perform pg_temp.anonimo();
+  v_disp := public.consultar_disponibilidade_delivery(a);
+  perform pg_temp.ok((v_disp ->> 'aberto')::boolean and not (v_disp ->> 'entrega')::boolean and (v_disp ->> 'retirada')::boolean,
+    'retirada: com o delivery desligado o site segue aberto so para retirar');
+  begin
+    perform public.criar_pedido_delivery(a, 'Ze', '69999991114', v_bairro, '{"rua": "R", "numero": "1", "bairro": "Centro"}', 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+    perform pg_temp.ok(false, 'retirada: com o delivery desligado, entrega e recusada');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%entregando%', 'retirada: com o delivery desligado, entrega e recusada');
+  end;
+
+  -- Os dois desligados: o site fecha, como antes.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set aceita_retirada = false where id = a;
+  perform pg_temp.anonimo();
+  v_disp := public.consultar_disponibilidade_delivery(a);
+  perform pg_temp.ok(not (v_disp ->> 'aberto')::boolean and v_disp ->> 'motivo' = 'sem_delivery',
+    'retirada: os dois desligados fecham o site');
+
+  -- Suspender os pedidos: um botão só derruba os dois jeitos, e despausar devolve exatamente o
+  -- que a casa faz (o restaurante que só retira não volta entregando).
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set aceita_delivery = false, aceita_retirada = true, pedidos_pausados = true where id = a;
+  perform pg_temp.anonimo();
+  v_disp := public.consultar_disponibilidade_delivery(a);
+  perform pg_temp.ok(not (v_disp ->> 'aberto')::boolean and v_disp ->> 'motivo' = 'pausado'
+                     and not (v_disp ->> 'entrega')::boolean and not (v_disp ->> 'retirada')::boolean,
+    'suspender: um botao derruba entrega e retirada');
+  begin
+    perform public.criar_pedido_delivery(a, 'Ze', '69999991115', null, null, 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)),
+      null, null, null, null, null, 'retirada');
+    perform pg_temp.ok(false, 'suspender: o site recusa pedido');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%(pausado)%', 'suspender: o site recusa pedido');
+  end;
+
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set pedidos_pausados = false where id = a;
+  perform pg_temp.anonimo();
+  v_disp := public.consultar_disponibilidade_delivery(a);
+  perform pg_temp.ok((v_disp ->> 'aberto')::boolean and not (v_disp ->> 'entrega')::boolean and (v_disp ->> 'retirada')::boolean,
+    'suspender: despausar devolve so o que a casa faz');
+
+  perform pg_temp.entrar('garcom1.brasa@exemplo.com');
+  update public.restaurantes set pedidos_pausados = true where id = a;
+  perform pg_temp.admin();
+  perform pg_temp.ok(not (select pedidos_pausados from public.restaurantes where id = a),
+    'suspender: garcom nao suspende o site');
+
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set aceita_delivery = true where id = a;
+  perform pg_temp.admin();
+  delete from public.cupons where id = v_cupom_frete;
+end;
+$$;
+
+-- ======================================================================
+-- Taxa por bairro: o CEP decide, e fora da lista não perde o pedido
+-- ======================================================================
+do $$
+declare
+  a constant uuid := md5('brasa-espetinhos')::uuid;
+  v_produto constant uuid := md5('brasa-espetinhos/Espetos/Espeto de carne')::uuid;
+  v_bairro uuid;
+  v_outro uuid;
+  v_json jsonb;
+  v_pedido uuid;
+begin
+  perform pg_temp.admin();
+  if not exists (select 1 from public.caixa_sessoes where restaurante_id = a and fechada_em is null) then
+    perform pg_temp.entrar('caixa.brasa@exemplo.com');
+    insert into public.caixa_sessoes (restaurante_id, valor_inicial) values (a, 0);
+    perform pg_temp.admin();
+  end if;
+
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes
+     set taxa_entrega_modo = 'bairro', pedido_minimo = 0, aceita_delivery = true, pedidos_pausados = false
+   where id = a;
+  insert into public.bairros_entrega (restaurante_id, nome, taxa) values (a, 'São Cristóvão', 700)
+    returning id into v_bairro;
+
+  -- O nome que o ViaCEP devolve casa com o que o dono digitou, com ou sem acento.
+  perform pg_temp.admin();
+  perform pg_temp.ok(rest_privado.chave_bairro('São  CRISTÓVÃO ') = rest_privado.chave_bairro('sao cristovao'),
+    'bairro: acento e caixa nao atrapalham o casamento');
+
+  -- Sem escolher na lista: o bairro do endereço (vindo do CEP) define a taxa.
+  perform pg_temp.anonimo();
+  v_json := public.criar_pedido_delivery(a, 'Cep Decide', '69999992001', null,
+    '{"rua": "R", "numero": "1", "bairro": "sao cristovao"}', 'pix',
+    jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+  v_pedido := (v_json ->> 'id')::uuid;
+  perform pg_temp.admin();
+  perform pg_temp.ok((select bairro_id = v_bairro and taxa_entrega = 700 from public.pedidos where id = v_pedido),
+    'bairro: o CEP decide a taxa, sem o cliente escolher');
+
+  -- Fora da lista, sem taxa padrão: recusa dizendo o bairro.
+  perform pg_temp.anonimo();
+  begin
+    perform public.criar_pedido_delivery(a, 'Fora', '69999992002', null,
+      '{"rua": "R", "numero": "1", "bairro": "Nova Esperanca"}', 'pix',
+      jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+    perform pg_temp.ok(false, 'bairro: fora da lista sem taxa padrao recusa');
+  exception when others then
+    perform pg_temp.ok(sqlerrm like '%Nova Esperanca%', 'bairro: fora da lista sem taxa padrao recusa');
+  end;
+
+  -- Com taxa padrão: o pedido entra, com a taxa de fora e sem bairro_id.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set taxa_outros_bairros = 1500 where id = a;
+  perform pg_temp.anonimo();
+  v_json := public.criar_pedido_delivery(a, 'Fora', '69999992003', null,
+    '{"rua": "R", "numero": "1", "bairro": "Nova Esperanca"}', 'pix',
+    jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+  v_pedido := (v_json ->> 'id')::uuid;
+  perform pg_temp.admin();
+  perform pg_temp.ok((select bairro_id is null and taxa_entrega = 1500 from public.pedidos where id = v_pedido),
+    'bairro: fora da lista cobra a taxa padrao e nao perde o pedido');
+
+  -- Bairro desativado volta a ser "fora da lista".
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.bairros_entrega set ativo = false where id = v_bairro;
+  perform pg_temp.anonimo();
+  v_json := public.criar_pedido_delivery(a, 'Desativado', '69999992004', null,
+    '{"rua": "R", "numero": "1", "bairro": "São Cristóvão"}', 'pix',
+    jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+  perform pg_temp.admin();
+  perform pg_temp.ok((select taxa_entrega = 1500 from public.pedidos where id = (v_json ->> 'id')::uuid),
+    'bairro: desativado cai na taxa padrao');
+
+  -- O id continua valendo (saída de quando o CEP não resolve), mas só o do próprio restaurante.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.bairros_entrega set ativo = true where id = v_bairro;
+  select id into v_outro from public.bairros_entrega where restaurante_id = md5('burger-do-ze')::uuid limit 1;
+  perform pg_temp.anonimo();
+  v_json := public.criar_pedido_delivery(a, 'Pela Lista', '69999992005', v_bairro,
+    '{"rua": "R", "numero": "1", "bairro": "qualquer coisa"}', 'pix',
+    jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+  perform pg_temp.admin();
+  perform pg_temp.ok((select bairro_id = v_bairro and taxa_entrega = 700 from public.pedidos where id = (v_json ->> 'id')::uuid),
+    'bairro: escolher na lista continua valendo');
+
+  perform pg_temp.anonimo();
+  v_json := public.criar_pedido_delivery(a, 'Outro Rest', '69999992006', v_outro,
+    '{"rua": "R", "numero": "1", "bairro": "Nova Esperanca"}', 'pix',
+    jsonb_build_array(jsonb_build_object('produto_id', v_produto, 'quantidade', 1)));
+  perform pg_temp.admin();
+  perform pg_temp.ok((select bairro_id is null and taxa_entrega = 1500 from public.pedidos where id = (v_json ->> 'id')::uuid),
+    'bairro: id de outro restaurante nao vale');
+
+  -- Garçom não mexe na lista nem na taxa padrão.
+  perform pg_temp.entrar('garcom1.brasa@exemplo.com');
+  update public.bairros_entrega set taxa = 1 where id = v_bairro;
+  update public.restaurantes set taxa_outros_bairros = 1 where id = a;
+  perform pg_temp.admin();
+  perform pg_temp.ok((select taxa from public.bairros_entrega where id = v_bairro) = 700
+                 and (select taxa_outros_bairros from public.restaurantes where id = a) = 1500,
+    'bairro: garcom nao mexe na taxa');
+
+  -- Deixa como estava para os blocos seguintes. O bairro fica (pedidos apontam para ele),
+  -- só sai da lista de quem atende.
+  -- Endereço salvo guarda o nome do bairro mesmo por bairro: é por ele que o checkout
+  -- recalcula a taxa quando o cliente reusa o endereço.
+  perform pg_temp.ok(
+    not exists (
+      select 1 from public.clientes_enderecos
+      where bairro_id is not null and coalesce(btrim(bairro), '') = ''
+    ),
+    'bairro: endereco salvo guarda o nome do bairro');
+
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  update public.restaurantes set taxa_entrega_modo = 'fixa', taxa_outros_bairros = null where id = a;
+  update public.bairros_entrega set ativo = false where id = v_bairro;
   perform pg_temp.admin();
 end;
 $$;

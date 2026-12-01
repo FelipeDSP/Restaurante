@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { BotaoEnviar, Campo, ErroCampo, marcadoCampo, Selecao, useAvisoResultado, valorCampo } from "@/components/staff/formulario";
@@ -31,12 +32,16 @@ export type DadosRestaurante = {
   facebook: string | null;
   fuso_horario: string;
   horarios: Horarios;
-  aceita_delivery: boolean;
   pedido_minimo: number;
+  aceita_delivery: boolean;
+  aceita_retirada: boolean;
   tempo_estimado_entrega_min: number | null;
+  tempo_estimado_retirada_min: number | null;
   // fixa: um valor só (o cliente informa CEP e endereço); bairro: lista em Bairros de entrega.
   taxa_entrega_modo: "fixa" | "bairro";
   taxa_entrega_fixa: number;
+  // Modo bairro: o que cobrar de quem não está na lista (nulo = não entrega fora dela).
+  taxa_outros_bairros: number | null;
   servico_percentual: number;
   couvert_valor: number;
   couvert_dias: number[];
@@ -59,6 +64,9 @@ export function FormRestaurante({ restaurante }: { restaurante: DadosRestaurante
   useAvisoResultado(estado);
   const [corPrimaria, setCorPrimaria] = useState(restaurante.cor_primaria);
   const [corSecundaria, setCorSecundaria] = useState(restaurante.cor_secundaria);
+  const [modoTaxa, setModoTaxa] = useState<"fixa" | "bairro">(
+    (estado?.valores?.taxa_entrega_modo ?? restaurante.taxa_entrega_modo) === "bairro" ? "bairro" : "fixa",
+  );
   const [diasCouvert, setDiasCouvert] = useState<number[]>(
     estado?.valores?.couvert_dias !== undefined
       ? estado.valores.couvert_dias.split(",").filter(Boolean).map(Number)
@@ -207,7 +215,7 @@ export function FormRestaurante({ restaurante }: { restaurante: DadosRestaurante
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="horarios" className="scroll-mt-20">
         <CardHeader>
           <CardTitle>Horários</CardTitle>
         </CardHeader>
@@ -230,28 +238,85 @@ export function FormRestaurante({ restaurante }: { restaurante: DadosRestaurante
           <CardTitle>Delivery</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
-          <label className="flex pointer-coarse:min-h-11 items-center gap-3 text-sm font-medium sm:col-span-2">
-            <input
-              type="checkbox"
-              name="aceita_delivery"
-              defaultChecked={marcadoCampo(estado, "aceita_delivery", restaurante.aceita_delivery)}
-              className="size-5 pointer-coarse:size-6 accent-[var(--cor-primaria-texto)]"
-            />
-            Aceitar pedidos de delivery pelo site
-          </label>
-          {/* Por enquanto só taxa fixa (a taxa por bairro volta quando for repensada; o banco ainda aceita). */}
-          <input type="hidden" name="taxa_entrega_modo" value="fixa" />
-          <Campo rotulo="Taxa de entrega (R$)" htmlFor="taxa_entrega_fixa" dica="0,00 = entrega grátis">
-            <Input
-              id="taxa_entrega_fixa"
-              name="taxa_entrega_fixa"
-              inputMode="decimal"
-              placeholder="Ex.: 7,00"
-              defaultValue={valorCampo(estado, "taxa_entrega_fixa", textoDeCentavos(restaurante.taxa_entrega_fixa))}
-              className="h-10 max-w-40"
-            />
-            <ErroCampo estado={estado} campo="taxa_entrega_fixa" />
+          {/* O que a casa faz — isto é configuração e muda quase nunca. Suspender os pedidos
+              agora é outra coisa, e fica no quadro do Delivery (um botão). */}
+          <fieldset className="flex flex-col gap-2 sm:col-span-2">
+            {/* Sem título à vista: o cartão já se chama Delivery e os dois rótulos bastam.
+                O nome do grupo fica só para leitor de tela. */}
+            <legend className="sr-only">Como o cliente recebe</legend>
+            <label className="flex pointer-coarse:min-h-11 items-center gap-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                name="aceita_delivery"
+                defaultChecked={marcadoCampo(estado, "aceita_delivery", restaurante.aceita_delivery)}
+                className="size-5 pointer-coarse:size-6 accent-[var(--cor-primaria-texto)]"
+              />
+              Entrega
+            </label>
+            <label className="flex pointer-coarse:min-h-11 items-center gap-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                name="aceita_retirada"
+                defaultChecked={marcadoCampo(estado, "aceita_retirada", restaurante.aceita_retirada)}
+                className="size-5 pointer-coarse:size-6 accent-[var(--cor-primaria-texto)]"
+              />
+              Retirada
+            </label>
+          </fieldset>
+          <Campo rotulo="Como cobrar a entrega" htmlFor="taxa_entrega_modo" className="sm:col-span-2">
+            <Selecao
+              id="taxa_entrega_modo"
+              name="taxa_entrega_modo"
+              value={modoTaxa}
+              onChange={(e) => setModoTaxa(e.target.value === "bairro" ? "bairro" : "fixa")}
+            >
+              <option value="fixa">Uma taxa para todo mundo</option>
+              <option value="bairro">Uma taxa por bairro</option>
+            </Selecao>
           </Campo>
+          {modoTaxa === "fixa" ? (
+            <Campo rotulo="Taxa de entrega (R$)" htmlFor="taxa_entrega_fixa" dica="0,00 = entrega grátis">
+              <Input
+                id="taxa_entrega_fixa"
+                name="taxa_entrega_fixa"
+                inputMode="decimal"
+                placeholder="Ex.: 7,00"
+                defaultValue={valorCampo(estado, "taxa_entrega_fixa", textoDeCentavos(restaurante.taxa_entrega_fixa))}
+                className="h-10 max-w-40"
+              />
+              <ErroCampo estado={estado} campo="taxa_entrega_fixa" />
+            </Campo>
+          ) : (
+            <>
+              {/* O valor fixo continua guardado: trocar de modo e voltar não apaga o que estava lá. */}
+              <input type="hidden" name="taxa_entrega_fixa" value={textoDeCentavos(restaurante.taxa_entrega_fixa)} />
+              <Campo
+                rotulo="Taxa para outros bairros (R$)"
+                htmlFor="taxa_outros_bairros"
+                dica="Em branco = não entrega fora da lista"
+              >
+                <Input
+                  id="taxa_outros_bairros"
+                  name="taxa_outros_bairros"
+                  inputMode="decimal"
+                  placeholder="Ex.: 15,00"
+                  defaultValue={valorCampo(
+                    estado,
+                    "taxa_outros_bairros",
+                    restaurante.taxa_outros_bairros === null ? "" : textoDeCentavos(restaurante.taxa_outros_bairros),
+                  )}
+                  className="h-10 max-w-40"
+                />
+                <ErroCampo estado={estado} campo="taxa_outros_bairros" />
+              </Campo>
+              <p className="text-sm text-muted-foreground sm:col-span-2">
+                O bairro vem do CEP que o cliente digita — ele não escolhe numa lista.{" "}
+                <Link href="/painel/bairros" className="font-medium text-foreground underline underline-offset-4">
+                  Cadastrar os bairros e as taxas
+                </Link>
+              </p>
+            </>
+          )}
           <Campo rotulo="Pedido mínimo (R$)" htmlFor="pedido_minimo">
             <Input
               id="pedido_minimo"
@@ -272,6 +337,23 @@ export function FormRestaurante({ restaurante }: { restaurante: DadosRestaurante
               className="h-10"
             />
             <ErroCampo estado={estado} campo="tempo_estimado_entrega_min" />
+          </Campo>
+          {/* Ligar e pausar a retirada é no quadro do Delivery (decisão de meio de serviço);
+              aqui fica só quanto tempo o cliente espera para buscar. */}
+          <Campo
+            rotulo="Tempo de preparo para retirada (minutos)"
+            htmlFor="tempo_estimado_retirada_min"
+            dica="Mostrado a quem escolhe retirar no local"
+          >
+            <Input
+              id="tempo_estimado_retirada_min"
+              name="tempo_estimado_retirada_min"
+              type="number"
+              min={1}
+              defaultValue={valorCampo(estado, "tempo_estimado_retirada_min", restaurante.tempo_estimado_retirada_min)}
+              className="h-10"
+            />
+            <ErroCampo estado={estado} campo="tempo_estimado_retirada_min" />
           </Campo>
         </CardContent>
       </Card>
