@@ -61,6 +61,17 @@ teste.
 cliente zero): passou a data, a landing, o painel e a cobrança voltam ao preço cheio sem mexer em
 código nem fazer deploy. A Black Friday de 2026 virou assim, em 30/11.
 
+**Promoção no ar depois de acabar = deploy atrasado, não bug.** Em 01/12 o dono avisou que a
+landing ainda mostrava a Black Friday. O código estava certo e a landing é dinâmica desde 26/11
+(`a468aca`, o `metadataBase` que passou a vir do `SITE_URL` em tempo de execução) — mas o que
+estava no ar era a imagem **anterior** a isso, de antes de 26/11, quando a landing ainda era
+estática: a data foi lida uma vez, no build, e a promoção ficou assada no HTML
+(`X-Nextjs-Prerender: 1`, `Cache-Control: s-maxage=31536000`). O `main` tinha dias de commits não
+publicados, porque as branches ficaram abertas sem merge e nada reconstrói a imagem sozinho.
+Como achar de novo: `curl -D - https://uau.estudyou.com/` — `X-Nextjs-Prerender` diz se a página
+veio do build, e o `og:image` mostra o domínio gravado naquele build (o sslip antigo delatou a
+idade). **Conclusão para preço: olhar a resposta no ar antes de procurar bug no código.**
+
 **O preço garantido não acompanha a troca de plano** (confirmado pelo dono em 01/12). Quem
 assinou na promoção mantém o valor enquanto ficar no mesmo plano; trocando, `assinarPlano`
 recalcula com `precoDeHoje` e zera `preco_garantido_ate`. **Isso é o contrato, não é bug** — não
