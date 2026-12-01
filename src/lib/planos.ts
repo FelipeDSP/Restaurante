@@ -72,7 +72,9 @@ export const PLANOS: Plano[] = [
     paraQuem: "Salão com garçons e delivery",
     precoMensal: 14990,
     precoPromocional: 14990,
-    destaque: false,
+    // O selo fica aqui, não no Completo (decisão do dono em 01/12): é o plano que a casa comum
+    // precisa — salão, garçons e delivery — e o mais caro não precisa de empurrão.
+    destaque: true,
     itens: ["Tudo do Delivery", "Mesas e comandas no salão", "App do garçom no celular", SEM_LIMITES],
   },
   {
@@ -81,7 +83,7 @@ export const PLANOS: Plano[] = [
     paraQuem: "Salão, garçons, delivery e pedido na mesa",
     precoMensal: 19990,
     precoPromocional: 19990,
-    destaque: true,
+    destaque: false,
     itens: ["Tudo do Essencial", "Cliente pede pelo QR code da mesa", "Controle de estoque", SEM_LIMITES],
   },
 ];

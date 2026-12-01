@@ -269,9 +269,11 @@ html:has(.lp){scroll-behavior:smooth}
 @media (prefers-reduced-motion: reduce){.lp *::before,.lp *::after{animation:none!important; transition:none!important}
 .lp .reveal.pre{opacity:1; transform:none}}
 
-/* Ajustes da versão no sistema: 4 planos, fotos otimizadas (next/image põe width/height no <img>). */
+/* Ajustes da versão no sistema: 3 planos, fotos otimizadas (next/image põe width/height no <img>). */
 .lp .phone img{height:auto}
-.lp .plans{grid-template-columns:repeat(4, minmax(0,1fr)); max-width:none; gap:22px}
+/* Três cartões: largura limitada e `margin:0 auto`, senão a grade ocupa a tela inteira e os
+   planos ficam espalhados em vez de centrados. */
+.lp .plans{grid-template-columns:repeat(3, minmax(0,1fr)); max-width:1120px; margin:0 auto; gap:30px}
 .lp .ticket h3{font-size:26px}
 .lp .price{font-size:clamp(32px, 2.8vw, 42px)}
 .lp .ticket{padding:26px 22px 30px}
@@ -279,8 +281,12 @@ html:has(.lp){scroll-behavior:smooth}
 .lp .ticket .sticker2{top:-30px}
 .lp .ticket ul{flex:1; align-content:start}
 .lp .qr svg{width:160px; height:160px; display:block}
-@media (max-width:1100px){.lp .plans{grid-template-columns:repeat(2, minmax(0,1fr))}}
-@media (max-width:640px){.lp .plans{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1100px){.lp .plans{grid-template-columns:repeat(2, minmax(0,1fr)); max-width:780px}
+/* Em duas colunas o terceiro cartão fica sozinho na linha: centraliza, em vez de deixá-lo
+   encostado na esquerda com um buraco do lado. */
+.lp .plans > .ticket:last-child:nth-child(odd){grid-column:1 / -1; width:calc(50% - 15px); margin-inline:auto}}
+@media (max-width:640px){.lp .plans{grid-template-columns:minmax(0,1fr); max-width:440px; gap:34px}
+.lp .plans > .ticket:last-child:nth-child(odd){grid-column:auto; width:auto}}
 .lp img{height:auto}
 .lp a.tel{color:var(--accent); text-decoration:none}
 .lp a.tel:hover{text-decoration:underline}

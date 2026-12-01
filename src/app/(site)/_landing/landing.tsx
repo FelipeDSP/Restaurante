@@ -500,7 +500,7 @@ export async function Landing() {
             <div className="plans">
               {PLANOS.map((p, i) => (
                 <div key={p.id} className="ticket reveal">
-                  {p.destaque ? <span className="sticker2">Mais completo</span> : null}
+                  {p.destaque ? <span className="sticker2">Recomendado</span> : null}
                   <div className="tk-head">
                     <span>Plano</span>
                     <span>#0{i + 1}</span>
