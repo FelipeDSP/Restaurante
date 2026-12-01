@@ -25,11 +25,11 @@ const plexMono = IBM_Plex_Mono({
 // link no WhatsApp não via imagem nenhuma.
 //
 // Vem de `origemDoSite()`, a mesma origem dos links de e-mail: `SITE_URL` do Coolify, lida em tempo
-// de execução, com o host da requisição como alternativa. Gravar no build pela variável
-// `NEXT_PUBLIC_SITE_URL` sairia mais barato (a landing continuaria estática), mas ela é a antiga e
-// estava apontando para um domínio que não existe mais — que é exatamente o erro consertado aqui.
-// O preço é a landing passar a ser montada a cada visita: é uma página sem consulta a banco, e
-// todas as outras deste grupo já são assim.
+// de execução, com o host da requisição como alternativa. Gravar no build sairia mais barato (a
+// landing continuaria estática), e era o que acontecia até 01/12 por causa da `NEXT_PUBLIC_SITE_URL`
+// — que ainda apontava para um domínio morto e, de quebra, congelava o preço da landing no build.
+// O preço de ler em tempo de execução é a landing ser montada a cada visita: é uma página sem
+// consulta a banco, e todas as outras deste grupo já são assim.
 export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(await origemDoSite()),

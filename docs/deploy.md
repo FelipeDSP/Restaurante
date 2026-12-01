@@ -13,7 +13,7 @@ Banco, login, tempo real e imagens ficam no Supabase (não rodam na VPS).
 
 Compilar o Next.js na própria VPS (1 vCPU) trava o servidor. O workflow `.github/workflows/imagem.yml` monta a imagem no GitHub a cada push no `main` e publica em `ghcr.io/felipedsp/restaurante` (`:latest` e `:<commit>`).
 
-- Variáveis do repositório (Settings → Secrets and variables → Actions → **Variables**): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`.
+- Variáveis do repositório (Settings → Secrets and variables → Actions → **Variables**): `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. O endereço do site **não** entra no build (ver `SITE_URL` abaixo).
 - No Coolify, o app é do tipo **Docker Image** (`ghcr.io/felipedsp/restaurante`, tag `latest`), porta 3000, healthcheck `127.0.0.1:3000/api/saude` (com `localhost` falha: no Alpine resolve para IPv6), variável `SUPABASE_SECRET_KEY` e a pasta `/app/downloads`.
 - Publicar: push no `main` → esperar o workflow "Imagem" terminar (~5 min) → **Deploy** no Coolify (só baixa a imagem, menos de 1 minuto).
 
@@ -40,7 +40,7 @@ Em *Environment Variables* do app:
 
 - As `NEXT_PUBLIC_*` são embutidas no código do navegador **durante o build**: sem marcar como *Build Variable*, o site abre mas não conecta ao banco. Se mudar alguma delas, faça **redeploy** (rebuild).
 - `SUPABASE_SECRET_KEY` nunca vai para o navegador; é usada só no servidor (cadastro de equipe, troca de senha e as rotas `/api/agente` do app de impressão). **Não** marque como build variable. Sem ela, a impressão automática não funciona.
-- `SITE_URL` é a origem pública, usada no link de confirmação de e-mail do cadastro e para redirecionar o endereço `*.sslip.io` do Coolify. Sem ela, o app usa o host da requisição (`NEXT_PUBLIC_SITE_URL`, se existir, serve de alternativa).
+- `SITE_URL` é a origem pública, usada no link de confirmação de e-mail do cadastro, no cartão de compartilhamento da landing e para redirecionar o endereço `*.sslip.io` do Coolify. Sem ela, o app usa o host da requisição. É **só de execução**: de propósito, para trocar de domínio sem build novo.
 
 ### Avisos no celular do cliente (opcional)
 Gere as chaves uma vez, num terminal seu: `npx web-push generate-vapid-keys`. No Coolify (só runtime): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_ASSUNTO` (ex.: `mailto:suporte@seu-dominio.com.br`). Não troque as chaves depois: os avisos já ligados param de funcionar. Sem elas, o site não mostra o botão de avisos.
@@ -121,5 +121,5 @@ O projeto Supabase atual tem o **seed de desenvolvimento**: 3 restaurantes de ex
 
 - `https://uau.estudyou.com` (registro DNS A para o IP da VPS). O endereço sslip antigo continua nos *Domains* do Coolify só para redirecionar: `src/proxy.ts` manda todo `*.sslip.io` para o domínio oficial com 308, mantendo o caminho (links antigos continuam valendo; `/api/agente/*` e `/downloads/` não redirecionam).
 - `SITE_URL=https://uau.estudyou.com` no Coolify (só runtime, não precisa de build): é o endereço oficial usado nos links de e-mail e no redirecionamento. Trocar de domínio = mudar essa variável e reiniciar.
-- `NEXT_PUBLIC_SITE_URL` (variável do repositório no GitHub) virou opcional: só é usada se `SITE_URL` faltar.
+- `NEXT_PUBLIC_SITE_URL` **não existe mais** (removida em 01/12). Era variável de build e, por existir durante o `next build` enquanto `SITE_URL` não existe, ganhava da outra: gravava no HTML o domínio de quando a imagem foi montada (ficou meses com o sslip morto) e, de quebra, deixava a landing ser prerenderizada — congelando o preço da promoção. Se ela ainda estiver em Settings → Variables, pode apagar.
 - No Supabase (*Authentication → URL Configuration*): Site URL `https://uau.estudyou.com` e Redirect URL `https://uau.estudyou.com/**`.
