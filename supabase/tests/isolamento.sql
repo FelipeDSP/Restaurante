@@ -1287,9 +1287,6 @@ begin
   values ('00000000-0000-0000-0000-000000000000', v_admin, 'authenticated', 'authenticated', 'admin.plataforma@exemplo.com',
           '{"provider": "email"}', '{}', now(), now());
   insert into rest_privado.administradores (user_id) values (v_admin);
-  -- Segunda etapa (código por e-mail) já confirmada nesta sessão de teste; testes próprios mais abaixo.
-  insert into rest_privado.admin_sessoes (session_id, user_id, expira_em)
-  values (md5('admin.plataforma@exemplo.com:sessao')::uuid, v_admin, now() + interval '1 day');
 
   -- Dono de restaurante não é admin da plataforma.
   perform pg_temp.entrar('dono.brasa@exemplo.com');
@@ -2855,108 +2852,40 @@ end;
 $$;
 
 -- ======================================================================
--- Super admin em duas etapas (senha + código por e-mail)
+-- Super admin: só quem está na lista (a segunda etapa saiu em 01/12)
 -- ======================================================================
 do $$
 declare
-  v_admin constant uuid := md5('admin.plataforma@exemplo.com')::uuid;
   v_falhou boolean;
 begin
-  perform pg_temp.admin();
-  delete from rest_privado.admin_sessoes where user_id = v_admin;
-
+  -- Admin de verdade: entra só com a sessão, sem segunda etapa.
   perform pg_temp.entrar('admin.plataforma@exemplo.com');
-  perform pg_temp.ok(public.admin_sou_admin() and not public.admin_sessao_verificada(), '2 etapas: só com a senha ainda não está verificado');
+  perform pg_temp.ok(public.admin_sou_admin(), 'admin: a conta da lista é admin');
+  perform pg_temp.ok(public.admin_financeiro() is not null, 'admin: as funções de admin abrem com a senha');
+
+  -- Dono de restaurante não é admin da plataforma, e continua sem entrar.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  perform pg_temp.ok(not public.admin_sou_admin(), 'admin: dono de restaurante não é admin da plataforma');
   v_falhou := false;
   begin perform public.admin_financeiro(); exception when insufficient_privilege then v_falhou := true; end;
-  perform pg_temp.ok(v_falhou, '2 etapas: só com a senha as funções de admin recusam');
+  perform pg_temp.ok(v_falhou, 'admin: quem não está na lista é recusado pelo banco');
   v_falhou := false;
-  begin perform public.admin_guardar_codigo(v_admin, repeat('a', 64)); exception when insufficient_privilege then v_falhou := true; end;
-  perform pg_temp.ok(v_falhou, '2 etapas: a sessão não consegue criar o próprio código');
+  begin perform public.admin_definir_assinatura(md5('brasa-espetinhos')::uuid, 'ativa', 'completo', null, null); exception when insufficient_privilege then v_falhou := true; end;
+  perform pg_temp.ok(v_falhou, 'admin: nem mexendo na própria assinatura');
 
+  -- O que a segunda etapa usava não existe mais.
   perform pg_temp.admin();
-  perform set_config('role', 'service_role', true);
-  perform public.admin_guardar_codigo(v_admin, encode(extensions.digest('123456', 'sha256'), 'hex'));
-  perform pg_temp.admin();
-
-  perform pg_temp.entrar('admin.plataforma@exemplo.com');
-  perform pg_temp.ok(not public.admin_confirmar_codigo('654321'), '2 etapas: código errado não entra');
-  perform pg_temp.ok(public.admin_confirmar_codigo('123 456'), '2 etapas: código certo confirma a sessão');
-  perform pg_temp.ok(public.admin_sessao_verificada(), '2 etapas: a sessão passa a valer como admin');
-  perform pg_temp.ok((select (public.admin_financeiro()) is not null), '2 etapas: funções de admin liberadas');
-  v_falhou := false;
-  begin perform public.admin_confirmar_codigo('123456'); exception when others then v_falhou := sqlerrm like '%venceu%'; end;
-  perform pg_temp.ok(v_falhou, '2 etapas: o código só vale uma vez');
-
-  -- Outra sessão do mesmo admin (outro aparelho) precisa do próprio código.
-  perform pg_temp.admin();
-  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
-  perform set_config('role', 'authenticated', true);
-  perform pg_temp.ok(not public.admin_sessao_verificada(), '2 etapas: outro aparelho precisa do código');
-
-  perform pg_temp.admin();
-  perform set_config('role', 'service_role', true);
-  perform public.admin_guardar_codigo(v_admin, encode(extensions.digest('111111', 'sha256'), 'hex'));
-  perform pg_temp.admin();
-  perform pg_temp.entrar('admin.plataforma@exemplo.com');
-  for i in 1..5 loop perform public.admin_confirmar_codigo('000000'); end loop;
-  v_falhou := false;
-  begin perform public.admin_confirmar_codigo('111111'); exception when others then v_falhou := sqlerrm like '%Muitas tentativas%'; end;
-  perform pg_temp.ok(v_falhou, '2 etapas: 5 erros invalidam o código');
-
-  perform pg_temp.entrar('dono.brasa@exemplo.com');
-  v_falhou := false;
-  begin perform public.admin_confirmar_codigo('111111'); exception when insufficient_privilege then v_falhou := true; end;
-  perform pg_temp.ok(v_falhou, '2 etapas: quem não é admin não usa');
-  perform pg_temp.admin();
-end;
-$$;
-
--- ======================================================================
--- Super admin: lembrar deste computador por 30 dias
--- ======================================================================
-do $$
-declare
-  v_admin constant uuid := md5('admin.plataforma@exemplo.com')::uuid;
-  v_hash constant text := encode(extensions.digest('chave-do-computador', 'sha256'), 'hex');
-  v_falhou boolean;
-begin
-  perform pg_temp.admin();
-  delete from rest_privado.admin_sessoes where user_id = v_admin;
-  delete from rest_privado.admin_aparelhos where user_id = v_admin;
-
-  -- Só com a senha não dá para lembrar o computador (senão pularia o código).
-  perform pg_temp.entrar('admin.plataforma@exemplo.com');
-  v_falhou := false;
-  begin perform public.admin_lembrar_aparelho(v_hash, 'Chrome no Windows'); exception when insufficient_privilege then v_falhou := true; end;
-  perform pg_temp.ok(v_falhou, 'lembrar: só depois do código');
-
-  -- Sessão confirmada pelo código lembra o computador.
-  perform pg_temp.admin();
-  insert into rest_privado.admin_sessoes (session_id, user_id, expira_em)
-  values (md5('admin.plataforma@exemplo.com:sessao')::uuid, v_admin, now() + interval '1 hour');
-  perform pg_temp.entrar('admin.plataforma@exemplo.com');
-  perform public.admin_lembrar_aparelho(v_hash, 'Chrome no Windows');
-
-  -- Outra sessão (login novo) neste computador: entra sem código; com outra chave, não.
-  perform pg_temp.admin();
-  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'session_id', '11111111-1111-1111-1111-111111111111')::text, true);
-  perform set_config('role', 'authenticated', true);
-  perform pg_temp.ok(not public.admin_entrar_por_aparelho(encode(extensions.digest('outra', 'sha256'), 'hex')), 'lembrar: chave de outro computador não vale');
-  perform pg_temp.ok(not public.admin_sessao_verificada(), 'lembrar: sem a chave certa segue pedindo o código');
-  perform pg_temp.ok(public.admin_entrar_por_aparelho(v_hash), 'lembrar: computador lembrado entra sem código');
-  perform pg_temp.ok(public.admin_sessao_verificada(), 'lembrar: a sessão nova fica confirmada');
-
-  -- Outro admin não usa a chave deste.
-  perform pg_temp.entrar('dono.brasa@exemplo.com');
-  perform pg_temp.ok(not public.admin_entrar_por_aparelho(v_hash), 'lembrar: quem não é admin não usa');
-
-  perform pg_temp.admin();
-  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'session_id', '11111111-1111-1111-1111-111111111111')::text, true);
-  perform set_config('role', 'authenticated', true);
-  perform pg_temp.ok(public.admin_esquecer_aparelhos() = 1, 'lembrar: esquecer apaga os computadores');
-  perform pg_temp.admin();
-  perform pg_temp.ok(not exists (select 1 from rest_privado.admin_aparelhos where user_id = v_admin), 'lembrar: nenhum lembrado depois de esquecer');
+  perform pg_temp.ok(
+    not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname in ('public', 'rest_privado')
+                  and p.proname in ('admin_confirmar_codigo', 'admin_guardar_codigo', 'admin_sessao_verificada',
+                                    'admin_sessao_ok', 'admin_lembrar_aparelho', 'admin_entrar_por_aparelho',
+                                    'admin_esquecer_aparelhos')),
+    'admin: as funções da segunda etapa foram removidas');
+  perform pg_temp.ok(
+    not exists (select 1 from pg_tables where schemaname = 'rest_privado'
+                and tablename in ('admin_codigos', 'admin_sessoes', 'admin_aparelhos')),
+    'admin: as tabelas da segunda etapa foram removidas');
 end;
 $$;
 

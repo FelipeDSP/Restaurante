@@ -467,8 +467,9 @@ nível do app (`/algo`), acrescentar o nome lá numa migração.
 - Super admin: telas em `src/app/(site)/admin/(painel)/` (Visão geral, Restaurantes e ficha,
   Financeiro, Administradores). Tudo por RPCs `admin_*` `security definer` que chamam
   `rest_privado.exigir_admin()`; sem chave secreta, exceto contas de login
-  (`gestao-actions.ts`, sempre depois de `exigirAdmin()`). Duas etapas obrigatória: senha + código
-  de 6 números por e-mail (SMTP próprio). Primeiro admin, uma vez, no SQL do Supabase:
+  (`gestao-actions.ts`, sempre depois de `exigirAdmin()`). Entrada só com e-mail e senha (a
+  segunda etapa por e-mail saiu em 01/12, a pedido do dono): quem segura a porta é a lista
+  `rest_privado.administradores`, o bloqueio por tentativa e o registro em `admin_registros`. Primeiro admin, uma vez, no SQL do Supabase:
   `insert into rest_privado.administradores (user_id) select id from auth.users where email = '...';`
 - Módulos liberados/bloqueados por restaurante na ficha (`assinaturas.modulos_liberados` /
   `modulos_bloqueados`). A lista fica em `src/app/(site)/admin/modulos.ts` e no banco em

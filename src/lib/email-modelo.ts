@@ -19,10 +19,6 @@ export function aviso(html: string): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border-left:4px solid #f59600;background:#fffdf8"><tr><td style="padding:12px 14px;font-size:13px;line-height:1.6;color:#5a4034">${html}</td></tr></table>`;
 }
 
-export function codigoEmDestaque(codigo: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 20px"><tr><td style="background:#fff8ef;border:2px dashed #f59600;border-radius:12px;padding:14px 26px;font-size:32px;font-weight:bold;letter-spacing:8px;color:#2b1a12">${escaparHtml(codigo)}</td></tr></table>`;
-}
-
 export function emailUau({ titulo, previa, corpo }: { titulo: string; previa: string; corpo: string }): string {
   const ajuda = linkWhatsapp("Olá! Preciso de ajuda com o uau foods.");
   return `<!doctype html>

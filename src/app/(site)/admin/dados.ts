@@ -18,11 +18,10 @@ export const exigirAdmin = cache(async () => {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   if (!data?.claims?.sub) redirect("/admin/entrar");
+  // Quem não está na lista de administradores não vê que /admin existe. O banco confere de novo
+  // em toda função `admin_*` (`rest_privado.exigir_admin()`), então isto aqui é só a porta.
   const { data: admin } = await supabase.rpc("admin_sou_admin");
   if (!admin) notFound();
-  // Senha sem o código do e-mail não abre o painel (o banco também recusa as funções admin_*).
-  const { data: verificada } = await supabase.rpc("admin_sessao_verificada");
-  if (!verificada) redirect("/admin/entrar");
   return { supabase, email: (data.claims.email as string | undefined) ?? "" };
 });
 
