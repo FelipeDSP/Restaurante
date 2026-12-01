@@ -2477,14 +2477,12 @@ begin
   perform pg_temp.admin();
   update public.assinaturas set plano = 'presencial' where restaurante_id = a;
   perform pg_temp.entrar('dono.brasa@exemplo.com');
-  perform pg_temp.ok(public.minhas_permissoes(a) @> array['comandas_painel', 'mesas'] and not ('garcom_app' = any (public.minhas_permissoes(a))),
-    'plano presencial: mesas pelo caixa, sem app do garçom');
+  perform pg_temp.ok(public.minhas_permissoes(a) @> array['comandas_painel', 'mesas'] and not ('estoque' = any (public.minhas_permissoes(a))),
+    'plano essencial: mesas, sem estoque');
 
-  perform pg_temp.admin();
-  update public.assinaturas set plano = 'avancado' where restaurante_id = a;
   perform pg_temp.entrar('garcom1.brasa@exemplo.com');
-  perform pg_temp.ok('garcom_app' = any (public.minhas_permissoes(a)), 'plano avançado: app do garçom');
-  perform pg_temp.ok(not (select qr from public.meus_planos() where restaurante_id = a), 'plano avançado: sem pedido pelo QR');
+  perform pg_temp.ok('garcom_app' = any (public.minhas_permissoes(a)), 'plano essencial: app do garçom');
+  perform pg_temp.ok(not (select qr from public.meus_planos() where restaurante_id = a), 'plano essencial: sem pedido pelo QR');
 
   perform pg_temp.admin();
   update public.restaurantes set pedido_mesa_qr = true where id = a;
@@ -2495,7 +2493,14 @@ begin
     perform public.pedir_pela_mesa(v_token, '[]', gen_random_uuid(), null);
   exception when others then v_falhou := sqlerrm like '%desligados%';
   end;
-  perform pg_temp.ok(v_falhou, 'plano avançado: QR da mesa não recebe pedido');
+  perform pg_temp.ok(v_falhou, 'plano essencial: QR da mesa não recebe pedido');
+
+  perform pg_temp.admin();
+  update public.assinaturas set plano = 'completo' where restaurante_id = a;
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  perform pg_temp.ok(public.minhas_permissoes(a) @> array['comandas_painel', 'mesas', 'garcom_app', 'estoque']
+    and (select qr from public.meus_planos() where restaurante_id = a),
+    'plano completo: estoque e pedido pelo QR, que o Avançado não tinha');
 
   perform pg_temp.admin();
   update public.assinaturas set plano = 'delivery', status = 'teste', teste_termina_em = now() + interval '7 days' where restaurante_id = a;
@@ -2516,7 +2521,7 @@ declare
   r record;
 begin
   perform pg_temp.admin();
-  update public.assinaturas set provedor = 'asaas', provedor_assinatura_id = 'sub_teste', status = 'teste', plano = 'avancado' where restaurante_id = a;
+  update public.assinaturas set provedor = 'asaas', provedor_assinatura_id = 'sub_teste', status = 'teste', plano = 'presencial' where restaurante_id = a;
 
   perform pg_temp.entrar('dono.brasa@exemplo.com');
   v_falhou := false;
@@ -2612,7 +2617,7 @@ declare
   v_falhou boolean;
 begin
   perform pg_temp.admin();
-  update public.assinaturas set plano = 'avancado', status = 'ativa', modulos_liberados = '{}', modulos_bloqueados = '{}' where restaurante_id = a;
+  update public.assinaturas set plano = 'presencial', status = 'ativa', modulos_liberados = '{}', modulos_bloqueados = '{}' where restaurante_id = a;
 
   -- Dono não mexe nos módulos nem na equipe pelo admin.
   perform pg_temp.entrar('dono.brasa@exemplo.com');
