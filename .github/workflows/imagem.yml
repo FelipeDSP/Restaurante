@@ -2,7 +2,8 @@
 # A VPS (pequena) não compila mais: o Coolify só baixa a imagem pronta e reinicia.
 #
 # Variáveis do repositório (Settings > Secrets and variables > Actions > Variables):
-#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_SITE_URL
+#   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+# O endereço do site NÃO entra no build: é o SITE_URL do Coolify, lido em tempo de execução.
 # (vão para o código do navegador; não são segredos). A SUPABASE_SECRET_KEY nunca entra aqui:
 # fica só no Coolify, em tempo de execução.
 name: Imagem
@@ -34,7 +35,6 @@ jobs:
           faltando=""
           [ -n "${{ vars.NEXT_PUBLIC_SUPABASE_URL }}" ] || faltando="$faltando NEXT_PUBLIC_SUPABASE_URL"
           [ -n "${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}" ] || faltando="$faltando NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
-          [ -n "${{ vars.NEXT_PUBLIC_SITE_URL }}" ] || faltando="$faltando NEXT_PUBLIC_SITE_URL"
           if [ -n "$faltando" ]; then
             echo "::error::Configure em Settings > Secrets and variables > Actions > Variables:$faltando"
             exit 1
@@ -64,6 +64,5 @@ jobs:
           build-args: |
             NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
             NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
