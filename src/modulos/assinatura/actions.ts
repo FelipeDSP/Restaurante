@@ -48,6 +48,9 @@ export async function assinarPlano(plano: string, documento?: string): Promise<R
   // O preço é o que vale no momento de contratar (ou de trocar de plano): dentro da promoção,
   // o promocional; fora dela, o cheio. Depois de gravado não muda sozinho — nem quando a
   // promoção acaba, nem quando a garantia vence.
+  //
+  // Trocar de plano fora da promoção faz quem tinha preço garantido ir para o cheio, e zera
+  // `preco_garantido_ate`. É assim no contrato (confirmado pelo dono em 01/12), não é descuido.
   const agora = new Date();
   const naPromocao = promocaoAtiva(agora);
   const preco = precoDeHoje(escolhido, agora);

@@ -57,6 +57,16 @@ boleto.
 Pix, boleto ou cartão, o cliente escolhe na fatura. No teste, a primeira cobrança vence no fim do
 teste.
 
+**Promoção acaba sozinha, pela data.** `PROMOCAO.terminaEm` em `src/lib/planos.ts` (fuso do
+cliente zero): passou a data, a landing, o painel e a cobrança voltam ao preço cheio sem mexer em
+código nem fazer deploy. A Black Friday de 2026 virou assim, em 30/11.
+
+**O preço garantido não acompanha a troca de plano** (confirmado pelo dono em 01/12). Quem
+assinou na promoção mantém o valor enquanto ficar no mesmo plano; trocando, `assinarPlano`
+recalcula com `precoDeHoje` e zera `preco_garantido_ate`. **Isso é o contrato, não é bug** — não
+"consertar". O valor já gravado também não sobe sozinho quando a garantia de um ano vence: até
+hoje não existe rotina de reajuste, e reajustar é ato de quem cobra.
+
 ## Painel e navegação
 
 **24/11 — Menu do dia a dia e porta única das configurações.** O cliente: "segmentar em
