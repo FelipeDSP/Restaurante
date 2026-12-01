@@ -61,16 +61,28 @@ teste.
 cliente zero): passou a data, a landing, o painel e a cobrança voltam ao preço cheio sem mexer em
 código nem fazer deploy. A Black Friday de 2026 virou assim, em 30/11.
 
-**Promoção no ar depois de acabar = deploy atrasado, não bug.** Em 01/12 o dono avisou que a
-landing ainda mostrava a Black Friday. O código estava certo e a landing é dinâmica desde 26/11
-(`a468aca`, o `metadataBase` que passou a vir do `SITE_URL` em tempo de execução) — mas o que
-estava no ar era a imagem **anterior** a isso, de antes de 26/11, quando a landing ainda era
-estática: a data foi lida uma vez, no build, e a promoção ficou assada no HTML
-(`X-Nextjs-Prerender: 1`, `Cache-Control: s-maxage=31536000`). O `main` tinha dias de commits não
-publicados, porque as branches ficaram abertas sem merge e nada reconstrói a imagem sozinho.
-Como achar de novo: `curl -D - https://uau.estudyou.com/` — `X-Nextjs-Prerender` diz se a página
-veio do build, e o `og:image` mostra o domínio gravado naquele build (o sslip antigo delatou a
-idade). **Conclusão para preço: olhar a resposta no ar antes de procurar bug no código.**
+**Promoção no ar depois de acabar: uma variável de build congelou a landing.** Em 01/12 o dono
+avisou que a landing ainda mostrava a Black Friday, com o código certo e a produção rodando o
+`main` atual. A causa estava em `origemDoSite()`: além do `SITE_URL` (execução), ela aceitava
+`NEXT_PUBLIC_SITE_URL` (build). Durante o `next build` só a segunda existe, então ela ganhava, a
+função devolvia sem tocar em `headers()` e a landing saía **prerenderizada** — com a data lida uma
+vez, no build de novembro, e o `og:image` apontando para o domínio sslip que morreu em outubro.
+Um `redeploy` não resolvia: a imagem era a mesma. A variável foi removida do código, do Dockerfile
+e do workflow; a landing voltou a ser montada a cada visita, e `revalidate = 300` em
+`src/app/(site)/page.tsx` ficou de reserva para o dia em que alguém a tornar estática de novo.
+Como achar isso de novo: `curl -D - https://uau.estudyou.com/` — `X-Nextjs-Prerender` diz se a
+página veio do build, e o `og:image` mostra o domínio gravado naquele build.
+
+**Três planos, sem Avançado (01/12).** Tabela nova do dono: Delivery R$ 99,90, **Essencial**
+R$ 149,90 e Completo R$ 199,90, todos sem limite de usuários e de pedidos. O Avançado (R$ 199,90,
+app do garçom e estoque) sumiu: o Completo passou a custar isso e leva tudo. Então o **app do
+garçom desceu** para o Essencial e o **estoque subiu** para o Completo. Na hora da troca as cinco
+assinaturas eram todas Completo (três cortesias e dois testes), nenhuma com preço garantido —
+ninguém mudou de degrau nem de valor. O id no banco continua `presencial` para o plano que em
+cartaz se chama "Essencial": trocar mexeria em constraint, funções e assinaturas sem ganhar nada,
+e `essencial` já foi, em outubro, o nome do que virou `avancado`. Com a promoção encerrada, cada
+plano tem `precoPromocional` igual ao mensal — valor velho ali viraria armadilha para quem um dia
+só mudar a data da promoção.
 
 **O preço garantido não acompanha a troca de plano** (confirmado pelo dono em 01/12). Quem
 assinou na promoção mantém o valor enquanto ficar no mesmo plano; trocando, `assinarPlano`

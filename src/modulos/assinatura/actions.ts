@@ -18,7 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export type ResultadoAssinar = { ok: true; url: string | null; mensagem: string } | { ok: false; mensagem: string; pedirDocumento?: boolean };
 
-const IDS = ["delivery", "presencial", "avancado", "completo"] as const satisfies readonly IdPlano[];
+const IDS = ["delivery", "presencial", "completo"] as const satisfies readonly IdPlano[];
 
 // Data AAAA-MM-DD no fuso do restaurante.
 function dataNoFuso(data: Date, fuso: string): string {

@@ -2,7 +2,7 @@
 // e de pedidos. O que cada um libera fica no banco (rest_privado.permissoes_do_plano e plano_tem_qr).
 // Assinatura e cobrança pelo Asaas (Painel › Assinatura; `src/lib/asaas.ts`).
 
-export type IdPlano = "delivery" | "presencial" | "avancado" | "completo";
+export type IdPlano = "delivery" | "presencial" | "completo";
 
 export type Plano = {
   id: IdPlano;
@@ -10,6 +10,8 @@ export type Plano = {
   paraQuem: string;
   precoMensal: number; // centavos
   // Preço da promoção em cartaz (centavos). Só vale enquanto `PROMOCAO.terminaEm` não passou.
+  // Sem promoção em cartaz, é igual ao mensal: deixar valor velho aqui viraria armadilha para
+  // quem um dia só mudar a data da promoção.
   precoPromocional: number;
   destaque: boolean;
   itens: string[];
@@ -51,7 +53,7 @@ export const PLANOS: Plano[] = [
     nome: "Delivery",
     paraQuem: "Quem vende só por entrega ou retirada",
     precoMensal: 9990,
-    precoPromocional: 6990,
+    precoPromocional: 9990,
     destaque: false,
     itens: [
       "Site de delivery com a sua marca",
@@ -61,31 +63,26 @@ export const PLANOS: Plano[] = [
     ],
   },
   {
+    // O id continua `presencial` (é o que está no banco e nas assinaturas); só o nome em cartaz
+    // mudou para "Essencial" na tabela de 01/12. Trocar o id obrigaria a mexer em constraint,
+    // funções e assinaturas para não ganhar nada — e `essencial` já foi, em outubro, o nome do
+    // que virou `avancado`, então reaproveitar a palavra confundiria o histórico.
     id: "presencial",
-    nome: "Delivery + Presencial",
-    paraQuem: "Delivery e mesas atendidas pelo caixa",
-    precoMensal: 14990,
-    precoPromocional: 11990,
-    destaque: false,
-    itens: ["Tudo do Delivery", "Mesas e comandas pelo caixa", SEM_LIMITES],
-  },
-  {
-    id: "avancado",
-    nome: "Avançado",
+    nome: "Essencial",
     paraQuem: "Salão com garçons e delivery",
-    precoMensal: 19990,
-    precoPromocional: 13990,
+    precoMensal: 14990,
+    precoPromocional: 14990,
     destaque: false,
-    itens: ["Tudo do Delivery + Presencial", "App do garçom no celular", "Controle de estoque", SEM_LIMITES],
+    itens: ["Tudo do Delivery", "Mesas e comandas no salão", "App do garçom no celular", SEM_LIMITES],
   },
   {
     id: "completo",
     nome: "Completo",
     paraQuem: "Salão, garçons, delivery e pedido na mesa",
-    precoMensal: 24990,
-    precoPromocional: 14990,
+    precoMensal: 19990,
+    precoPromocional: 19990,
     destaque: true,
-    itens: ["Tudo do Avançado", "Cliente pede pelo QR code da mesa", SEM_LIMITES],
+    itens: ["Tudo do Essencial", "Cliente pede pelo QR code da mesa", "Controle de estoque", SEM_LIMITES],
   },
 ];
 
