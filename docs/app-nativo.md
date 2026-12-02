@@ -244,3 +244,26 @@ Mesma ficha, US$ 25. Vale quando a instalação por APK começar a dar suporte.
 - **App do cliente** (quem pede comida). O site continua PWA e white label — ali a marca do
   restaurante é o produto, e um app por restaurante na loja é insustentável.
 - **Alcançar iPhone 7 e mais velhos** (§1). Para esses, a resposta é outro aparelho.
+
+---
+
+## 8. Diário de bordo da Fase 1
+
+**02/12 — o APK compila.** Três tentativas na CI, cada uma pegando o que esta máquina não consegue
+pegar:
+
+1. `cap sync` falhou com *"Could not find installation of TypeScript"*. Aqui tinha passado porque
+   o `npx` achava o TypeScript do projeto raiz; na CI, o `npm ci` dentro de `aplicativo/` só
+   instala o que é dele. Virou devDependency do app, em vez de converter a configuração para JSON
+   — o `.ts` guarda os comentários que explicam cada escolha.
+2. O `gradlew` estava commitado `100644`. O Windows não grava o bit de execução, então foi pelo
+   índice do git (`100755`). Corrigido junto com o anterior, antes de falhar.
+3. `MainActivity.java:115: error: onResume() ... attempting to assign weaker access privileges`.
+   `BridgeActivity` declara `onResume()` como `public` e estava escrito `protected`. Conferidos
+   também `onCreate` e `onNewIntent` no fonte do Capacitor (`protected` lá, `protected` aqui).
+
+Execução `#3` (`759b70b`): verde, artefato `uau-equipe-apk`, 5,4 MB.
+
+**A lição para a Fase 3:** sem compilador local, cada erro custa um ciclo de CI de ~1,5 min. Vale
+conferir as assinaturas no fonte do Capacitor (`aplicativo/node_modules/@capacitor/android/`) antes
+de subir, que foi o que evitou um quarto ciclo.
