@@ -111,8 +111,10 @@ public class MainActivity extends BridgeActivity {
         abrirCaminhoDoAviso(intent);
     }
 
+    // `public`, e não `protected`: o BridgeActivity do Capacitor declara este método como público,
+    // e Java não deixa reduzir a visibilidade ao sobrescrever.
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         abrirCaminhoDoAviso(getIntent());
     }
