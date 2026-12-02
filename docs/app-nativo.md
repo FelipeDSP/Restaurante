@@ -112,9 +112,24 @@ Eu não consigo abrir contas. Nada da Fase 1 anda sem estes:
 
 | O quê | Custo | Para quê | Quando |
 |---|---|---|---|
-| **Projeto no Firebase** | grátis | `google-services.json` + chave do servidor (FCM). Push no Android **e** no iPhone. | antes da Fase 1 |
+| ~~Projeto no Firebase~~ | grátis | ✅ **feito em 02/12** — ver abaixo | — |
 | **Apple Developer Program** | US$ 99/ano | existir no iPhone, em qualquer forma. Inclui a chave APNs (.p8) que sobe no Firebase. | antes da Fase 3 |
 | Google Play Console | US$ 25, uma vez | **só** se quiser na loja do Android. O APK não precisa. | opcional |
+
+### Firebase, como ficou (02/12)
+
+- Projeto **`uau-foods`**, plano Spark (gratuito, sem cartão).
+- App Android **`com.estudyou.uau.equipe`** — o pacote é **permanente**: trocar depois de publicar
+  cria um app novo na loja, com instalações separadas.
+- Desligados de propósito, porque não servem ao push e cada um puxava mais um termo de serviço:
+  Google Analytics, Gemini no console e o "Programa para desenvolvedores do Google".
+- `google-services.json` baixado (não é segredo — viaja dentro do APK). Vai para
+  `app/android/app/` quando a pasta existir.
+- `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL` e `FCM_PRIVATE_KEY` no Coolify, **só runtime, nunca
+  buildtime** (credencial em argumento de build fica gravada nas camadas da imagem, que é
+  pública no GHCR), e a chave com *Literal* ligado para preservar os `\n`.
+- Testado de ponta a ponta antes de subir: JWT assinado → token de acesso do Google → chamada ao
+  FCM aceita (recusando só um token de aparelho falso, como esperado).
 
 ## 5. Ferramentas (e o que falta na sua máquina)
 
@@ -160,17 +175,16 @@ já está em produção sem mudar nada para ninguém:
 - ✅ `src/lib/app-nativo.ts` + layout e perfil escondendo o caminho do navegador dentro do app.
 - ✅ 7 testes novos em `supabase/tests/isolamento.sql` (519 no total, 0 falhas).
 
-**Falta — travado no Firebase:**
+**Falta — destravado, em 02/12, com o Firebase pronto:**
 
-1. ⛔ `app/` com Capacitor 9, `server.url` apontando para o site, sufixo no User-Agent.
-2. ⛔ Registro FCM em código nativo (Kotlin), token entregue à WebView por `evaluateJavascript`.
-3. ⛔ Canal de notificação "chamados" com o som `aviso` e vibração, no Android.
-4. ⛔ Tela acesa enquanto o app está aberto.
-5. ⛔ Workflow na CI montando o APK; rota `/downloads/app/` servindo do volume; link no painel.
+1. `app/` com Capacitor 9, `server.url` apontando para o site, sufixo no User-Agent.
+2. Registro FCM em código nativo (Kotlin), token entregue à WebView por `evaluateJavascript`.
+3. Canal de notificação "chamados" com o som `aviso` e vibração, no Android.
+4. Tela acesa enquanto o app está aberto.
+5. Workflow na CI montando o APK; rota `/downloads/app/` servindo do volume; link no painel.
 
-Os itens 1 a 4 precisam do `google-services.json`: sem ele o Gradle nem monta o projeto. E escrever
-Kotlin que não dá para compilar (esta máquina não tem JDK 21 nem SDK do Android) seria entregar
-código não verificado — por isso param aqui, e não por falta de decisão.
+Esta máquina não tem JDK 21 nem SDK do Android, então **o primeiro APK sai da CI**: o ciclo é
+escrever, subir, e o workflow dizer se compila. Nada de Kotlin é verificável localmente.
 
 **Entrega:** garçom no Android instala pelo site e é chamado com som da casa e vibração, com o app
 fechado. Sem Apple, sem revisão, sem loja.
