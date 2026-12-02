@@ -36,8 +36,10 @@ const config: CapacitorConfig = {
     appendUserAgent: "uau-app/1.0 android",
     // Conteúdo misto nunca: tudo vem do site, por https.
     allowMixedContent: false,
-    // Depuração da WebView fica desligada no app que vai para a mão da equipe.
-    webContentsDebuggingEnabled: false,
+    // `webContentsDebuggingEnabled` fica de fora de propósito: o padrão do Capacitor é ligá-la no
+    // APK de depuração e desligá-la no de release, que é exatamente o que se quer. Escrever
+    // `false` aqui desligava também no de depuração e tirava o `chrome://inspect`, que é como se
+    // enxerga a tela do celular no computador.
     // Cor atrás da WebView enquanto a primeira tela não pinta: o marrom da marca, não branco
     // estourado na mão de quem está num salão escuro.
     backgroundColor: "#2b1a12",

@@ -6,11 +6,15 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebView;
 
 import androidx.activity.EdgeToEdge;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -40,6 +44,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        recuarDasBarrasDoSistema();
 
         // Serviço de restaurante: a pessoa olha a tela dezenas de vezes por noite, com as mãos
         // ocupadas. Desbloquear a cada vez é atrito que ninguém aceita no meio do movimento.
@@ -48,6 +53,36 @@ public class MainActivity extends BridgeActivity {
         Avisos.criarCanal(this);
         pedirPermissaoDeAviso();
         registrarNoFcm();
+    }
+
+    /**
+     * Afasta a WebView das barras do sistema.
+     *
+     * A partir do Android 15 o app desenha de ponta a ponta da tela, por baixo da barra de status
+     * e da de navegação — e o Capacitor 9 **não** devolve esse espaço para a página: o
+     * `CapacitorWebView` nem usa os insets que importa. O resultado é a barra de abas do painel
+     * ficando atrás dos três botões virtuais do celular, intocável.
+     *
+     * Não dá para resolver pelo CSS: o `env(safe-area-inset-bottom)` que o painel já usa só é
+     * preenchido por recorte de tela (notch), nunca pela barra de navegação. Então o recuo é
+     * aplicado aqui, e a página passa a viver na mesma área útil que tem no navegador — que é
+     * justamente para a qual o painel foi desenhado.
+     */
+    private void recuarDasBarrasDoSistema() {
+        View raiz = findViewById(android.R.id.content);
+        // Sem isto, a faixa recuada mostraria o desenho do splash (é ele o fundo da janela no tema
+        // de lançamento). Marrom da marca: a mesma cor de fundo da WebView, e escura o bastante
+        // para os ícones claros da barra de status e dos três botões.
+        raiz.setBackgroundColor(0xFF2B1A12);
+        ViewCompat.setOnApplyWindowInsetsListener(raiz, (view, janela) -> {
+            // Barras do sistema e recorte de tela juntos: há celular com os três botões embaixo e
+            // furo da câmera em cima, e os dois precisam ser respeitados.
+            Insets barras = janela.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+            );
+            view.setPadding(barras.left, barras.top, barras.right, barras.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
     }
 
     /** Android 13+ exige pedir POST_NOTIFICATIONS; antes disso já vinha concedida. */
