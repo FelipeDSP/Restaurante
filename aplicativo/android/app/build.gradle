@@ -16,8 +16,14 @@ android {
         // O número da execução da CI vira a versão. É ele que o Android compara para saber o que
         // é mais novo, e é ele que o app confere contra o site para oferecer a atualização.
         // Fora da CI vale 1, só para dar para compilar na mão.
-        versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
-        versionName System.getenv("APP_VERSION_CODE") ? "1.0." + System.getenv("APP_VERSION_CODE") : "1.0"
+        //
+        // Em variáveis locais de propósito: em Groovy, `versionCode (algo).toInteger()` é lido
+        // como `versionCode(algo).toInteger()` — chama o método com o texto e tenta converter o
+        // retorno. O mesmo vale para um ternário solto depois do nome do método.
+        def codigoDaVersao = Integer.parseInt(System.getenv("APP_VERSION_CODE") ?: "1")
+        def nomeDaVersao = "1.0." + codigoDaVersao
+        versionCode codigoDaVersao
+        versionName nomeDaVersao
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
