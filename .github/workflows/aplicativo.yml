@@ -98,10 +98,25 @@ jobs:
           echo "apksigner: $apksigner"
           assinaturas=$("$apksigner" verify --print-certs "$apk")
           echo "$assinaturas"
-          # A impressão digital da nossa chave. Confere que o APK saiu assinado com ELA, e não com
-          # uma chave de depuração qualquer — é a assinatura que permite atualizar o app depois.
-          echo "$assinaturas" | grep -qi "87:C3:46:A6:57:1B:63:94:4A:8D:D4:ED:84:69:4F:DD:C3:34:F0:5F:C3:2A:35:08:24:70:C6:74:79:EF:9F:92" \
-            || { echo "::error::O APK não está assinado com a chave do projeto"; exit 1; }
+          # Confere que o APK saiu assinado com a NOSSA chave, e não com uma de depuração qualquer:
+          # é a assinatura que permite atualizar o app depois, e assinado com a chave errada ele
+          # instalaria igual, falhando só na primeira atualização, meses depois.
+          #
+          # Os dois lados são normalizados porque cada ferramenta escreve de um jeito: o keytool
+          # usa "87:C3:46:..." (maiúsculas, com dois-pontos) e o apksigner "87c346..." (minúsculas,
+          # sem separador).
+          esperada="87:C3:46:A6:57:1B:63:94:4A:8D:D4:ED:84:69:4F:DD:C3:34:F0:5F:C3:2A:35:08:24:70:C6:74:79:EF:9F:92"
+          normalizar() { tr -d ': \t' | tr 'A-F' 'a-f'; }
+          alvo=$(printf '%s' "$esperada" | normalizar)
+          # Último campo da linha, não "o que vem depois do primeiro dois-pontos": o apksigner
+          # escreve tanto "Signer #1 certificate SHA-256 digest: ..." quanto
+          # "V2 Signer: certificate SHA-256 digest: ...", e no segundo o primeiro dois-pontos é o
+          # do rótulo, não o do valor.
+          obtida=$(printf '%s' "$assinaturas" | grep -i "SHA-256 digest" | head -1 | awk '{print $NF}' | normalizar)
+          if [ "$obtida" != "$alvo" ]; then
+            echo "::error::O APK não está assinado com a chave do projeto (esperado $alvo, obtido $obtida)"
+            exit 1
+          fi
           echo "Assinado com a chave do projeto."
 
       - name: Guardar o APK
