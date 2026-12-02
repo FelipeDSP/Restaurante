@@ -44,6 +44,22 @@ const config: CapacitorConfig = {
     // estourado na mão de quem está num salão escuro.
     backgroundColor: "#2b1a12",
   },
+
+  plugins: {
+    // O Capacitor registra sozinho um tratador de barras do sistema (`SystemBars`). O problema é
+    // que ele muda de estratégia conforme o aparelho: com WebView 140+ **e** `viewport-fit=cover`
+    // na página — que é o nosso caso — ele para de recuar e entrega os insets para o CSS, contando
+    // com o `env(safe-area-inset-bottom)`. Quando isso não funciona (foi o que aconteceu no
+    // celular da empresa: a barra de abas ficou atrás dos três botões), não há o que ajustar: o
+    // comportamento depende da versão da WebView de cada celular.
+    //
+    // Desligado, quem recua é `MainActivity.recuarDasBarrasDoSistema()`, igual em qualquer
+    // aparelho. Um app de restaurante vai parar em celular velho e novo, e previsível vale mais
+    // aqui do que bonito.
+    SystemBars: {
+      insetsHandling: "disable",
+    },
+  },
 };
 
 export default config;
