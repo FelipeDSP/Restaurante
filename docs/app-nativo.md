@@ -175,16 +175,33 @@ já está em produção sem mudar nada para ninguém:
 - ✅ `src/lib/app-nativo.ts` + layout e perfil escondendo o caminho do navegador dentro do app.
 - ✅ 7 testes novos em `supabase/tests/isolamento.sql` (519 no total, 0 falhas).
 
-**Falta — destravado, em 02/12, com o Firebase pronto:**
+**A casca nativa — feita** (02/12, `8227162`), em `aplicativo/`:
 
-1. `app/` com Capacitor 9, `server.url` apontando para o site, sufixo no User-Agent.
-2. Registro FCM em código nativo (Kotlin), token entregue à WebView por `evaluateJavascript`.
-3. Canal de notificação "chamados" com o som `aviso` e vibração, no Android.
-4. Tela acesa enquanto o app está aberto.
-5. Workflow na CI montando o APK; rota `/downloads/app/` servindo do volume; link no painel.
+- ✅ Capacitor 9 + Android, fora do build do Next (`tsconfig`, `eslint`, `.dockerignore`), igual ao
+  `agente/`. A WebView carrega `/inicio` — a rota que já decide o destino da pessoa; abrir em `/`
+  cairia na landing da plataforma.
+- ✅ Sufixo `uau-app/1.0 android` no User-Agent, que o site já lê (`src/lib/app-nativo.ts`).
+- ✅ `MainActivity.java`: token do FCM, entrega pela WebView (`evaluateJavascript`, **sem a
+  ponte**), tela acesa, permissão do Android 13+ e abertura da tela certa no toque do aviso.
+- ✅ `Avisos.java`: canal "chamados" com o toque da casa no **volume de toque** (o de mídia vive
+  baixo numa cozinha), vibração em dois pulsos e importância alta.
+- ✅ `ServicoDeAvisos.java`: monta a notificação na mão, para ela aparecer **também com o app
+  aberto** — que é quando o garçom está com o celular na mão.
+- ✅ `<RegistrarAparelho>` no layout do painel: lê o token e registra com o cookie da sessão.
+- ✅ `.github/workflows/aplicativo.yml` monta o APK e o deixa como artefato.
 
-Esta máquina não tem JDK 21 nem SDK do Android, então **o primeiro APK sai da CI**: o ciclo é
-escrever, subir, e o workflow dizer se compila. Nada de Kotlin é verificável localmente.
+**Escrito em Java, não Kotlin:** o template do Capacitor é Java, e acrescentar o plugin Kotlin
+seria mais uma peça para quebrar num build que não dá para rodar aqui (sem JDK 21, sem SDK do
+Android). **A CI é o compilador**: o ciclo é escrever, subir, e o workflow dizer se passa.
+
+**Falta:**
+
+1. **Assinatura de release.** Hoje o APK é de depuração — instala e roda, mas assinado com a chave
+   de depuração do Android. Precisa de um keystore nos segredos do repositório, e ele **não pode
+   ser perdido**: é o que permite atualizar o app depois.
+2. **Distribuição em `/downloads/app/`**, no mesmo volume e molde do app de impressão, com o link
+   no painel.
+3. **iPhone** (`npx cap add ios`), que depende da conta Apple (Fase 3).
 
 **Entrega:** garçom no Android instala pelo site e é chamado com som da casa e vibração, com o app
 fechado. Sem Apple, sem revisão, sem loja.
