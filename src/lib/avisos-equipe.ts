@@ -5,12 +5,19 @@ import webpush, { WebPushError } from "web-push";
 import { type Evento, PERMISSAO_DO_EVENTO } from "@/lib/avisos";
 import { ehPapel, permissoesEfetivas } from "@/lib/auth/papeis";
 import { chavePublicaAvisos, enderecoDeAvisoValido } from "@/lib/avisos-push";
+import { enviarFcm, fcmConfigurado } from "@/lib/avisos-fcm";
 import { urlIcone } from "@/lib/icone";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-// Avisos no celular de quem trabalha, com o app fechado. Mesma encanação dos avisos do cliente
-// (chaves VAPID, service worker, `web-push`), mas a inscrição é da pessoa e não de um pedido, e
-// antes de enviar se confere a escolha dela em Meu perfil > Notificações.
+// Avisos no celular de quem trabalha, com o app fechado. A inscrição é da pessoa (e não de um
+// pedido, como a do cliente), e antes de enviar se confere a escolha dela em Meu perfil >
+// Notificações.
+//
+// Dois caminhos para o mesmo aviso, escolhidos pelo que a pessoa tem instalado:
+//   * navegador (PWA): Web Push, chaves VAPID, service worker.
+//   * app nativo: FCM, que entrega no Android e no iPhone (`src/lib/avisos-fcm.ts`).
+// Quem decide é a coluna `tipo` de `membros_avisos`, não um "if" por sistema operacional: o mesmo
+// celular pode ter os dois, e cada linha sabe por onde é avisada.
 //
 // Nada aqui lança erro: aviso que falha não pode derrubar a ação que o disparou — chamar o garçom
 // precisa funcionar mesmo que o celular dele esteja sem internet.
@@ -22,15 +29,23 @@ function chaves() {
   return { publica, privada, assunto: process.env.VAPID_ASSUNTO?.trim() || "mailto:avisos@localhost" };
 }
 
+// Há como avisar alguém neste servidor? Basta um dos dois caminhos estar configurado — um
+// servidor pode ter só o app (FCM) ou só o PWA (VAPID).
+function avisosLigados(): boolean {
+  return chaves() !== null || fcmConfigurado();
+}
+
 export { chavePublicaAvisos, enderecoDeAvisoValido };
+export { fcmConfigurado };
 
 type Aviso = { titulo: string; corpo: string; url: string; tag: string };
 
-// Manda o aviso para todos os aparelhos em que o membro ligou as notificações.
+// Manda o aviso para todos os aparelhos em que o membro ligou as notificações — navegador e app,
+// cada um pelo seu caminho.
 export async function avisarMembro(membroId: string, evento: Evento, aviso: Aviso): Promise<void> {
   const c = chaves();
   const admin = createAdminClient();
-  if (!c || !admin) return;
+  if (!admin || !avisosLigados()) return;
   try {
     const { data: membro } = await admin
       .from("membros")
@@ -39,7 +54,10 @@ export async function avisarMembro(membroId: string, evento: Evento, aviso: Avis
       .maybeSingle();
     if (!membro?.ativo) return;
 
-    const { data: inscricoes } = await admin.from("membros_avisos").select("id, endpoint, p256dh, auth").eq("membro_id", membroId);
+    const { data: inscricoes } = await admin
+      .from("membros_avisos")
+      .select("id, tipo, endpoint, p256dh, auth, token")
+      .eq("membro_id", membroId);
     if (!inscricoes?.length) return;
 
     const r = membro.restaurante;
@@ -54,6 +72,17 @@ export async function avisarMembro(membroId: string, evento: Evento, aviso: Avis
     const recusadas: string[] = [];
     await Promise.all(
       inscricoes.map(async (i) => {
+        // App nativo: um token, e o Firebase resolve Android ou iPhone.
+        if (i.tipo === "fcm") {
+          if (!i.token) return;
+          const resultado = await enviarFcm(i.token, aviso);
+          if (resultado.ok) return;
+          if (resultado.morto) recusadas.push(i.id);
+          else console.error("[avisos-equipe] FCM não enviou", resultado.motivo);
+          return;
+        }
+        // Navegador (PWA): precisa das chaves VAPID deste servidor.
+        if (!c || !i.endpoint || !i.p256dh || !i.auth) return;
         try {
           await webpush.sendNotification({ endpoint: i.endpoint, keys: { p256dh: i.p256dh, auth: i.auth } }, carga, {
             vapidDetails: { subject: c.assunto, publicKey: c.publica, privateKey: c.privada },
@@ -73,6 +102,27 @@ export async function avisarMembro(membroId: string, evento: Evento, aviso: Avis
   } catch (erro) {
     console.error("[avisos-equipe]", erro);
   }
+}
+
+// Primeiro aviso do app, logo ao instalar e entrar: a pessoa vê na hora que o celular recebe.
+// Separado do `avisarInscricaoNovaEquipe` do navegador porque o caminho é outro.
+export async function avisarTokenNovo(membroId: string, token: string): Promise<boolean> {
+  const admin = createAdminClient();
+  if (!admin || !fcmConfigurado()) return false;
+  const { data: membro } = await admin
+    .from("membros")
+    .select("id, restaurante:restaurantes!inner(nome)")
+    .eq("id", membroId)
+    .maybeSingle();
+  if (!membro) return false;
+  const resultado = await enviarFcm(token, {
+    titulo: membro.restaurante.nome,
+    corpo: "Avisos ligados neste aparelho. É assim que você vai ser chamado.",
+    url: "/painel",
+    tag: `equipe-${membroId}`,
+  });
+  if (!resultado.ok && !resultado.morto) console.error("[avisos-equipe] teste do app falhou", resultado.motivo);
+  return resultado.ok;
 }
 
 // Primeiro aviso, logo ao ligar: mostra na hora se o celular recebe, em vez de a pessoa descobrir
@@ -112,7 +162,7 @@ export async function avisarInscricaoNovaEquipe(membroId: string, inscricao: { e
 // Quem desligou o aviso em Meu perfil não recebe — `avisarMembro` confere um por um.
 export async function avisarEquipe(restauranteId: string, evento: Evento, aviso: Aviso): Promise<void> {
   const admin = createAdminClient();
-  if (!admin || !chaves()) return;
+  if (!admin || !avisosLigados()) return;
   try {
     const { data: membros } = await admin
       .from("membros")
@@ -133,7 +183,7 @@ export async function avisarEquipe(restauranteId: string, evento: Evento, aviso:
 // garçom (o próprio cliente abriu) avisa quem atende mesas, que é quem pode assumir.
 export async function avisarPedidoDaMesa(token: string, numero: number): Promise<void> {
   const admin = createAdminClient();
-  if (!admin || !chaves()) return;
+  if (!admin || !avisosLigados()) return;
   try {
     const { data: mesa } = await admin
       .from("mesas")
@@ -164,7 +214,7 @@ export async function avisarPedidoDaMesa(token: string, numero: number): Promise
 // avisa quem cuida da entrega, que é quem despacha.
 export async function avisarPratoPronto(pedidoId: string): Promise<void> {
   const admin = createAdminClient();
-  if (!admin || !chaves()) return;
+  if (!admin || !avisosLigados()) return;
   try {
     const { data: pedido } = await admin
       .from("pedidos")
@@ -210,7 +260,7 @@ export async function avisarPratoPronto(pedidoId: string): Promise<void> {
 // a notificação aparece na tela de bloqueio, e mensagem de cliente é conversa dele com a casa.
 export async function avisarDelivery(pedidoId: string, evento: "delivery_cancelado" | "mensagem_cliente"): Promise<void> {
   const admin = createAdminClient();
-  if (!admin || !chaves()) return;
+  if (!admin || !avisosLigados()) return;
   try {
     const { data: pedido } = await admin
       .from("pedidos")

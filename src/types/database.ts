@@ -750,13 +750,13 @@ isOneToOne: false
                   ]
                 },"membros_avisos": {
                   Row: {
-                    "auth": string,"criado_em": string,"endpoint": string,"id": string,"membro_id": string,"p256dh": string,"restaurante_id": string
+                    "auth": string | null,"criado_em": string,"endpoint": string | null,"id": string,"membro_id": string,"p256dh": string | null,"restaurante_id": string,"tipo": string,"token": string | null
                   }
                   Insert: {
-                    "auth": string,"criado_em"?: string,"endpoint": string,"id"?: string,"membro_id": string,"p256dh": string,"restaurante_id": string
+                    "auth"?: string | null,"criado_em"?: string,"endpoint"?: string | null,"id"?: string,"membro_id": string,"p256dh"?: string | null,"restaurante_id": string,"tipo"?: string,"token"?: string | null
                   }
                   Update: {
-                    "auth"?: string,"criado_em"?: string,"endpoint"?: string,"id"?: string,"membro_id"?: string,"p256dh"?: string,"restaurante_id"?: string
+                    "auth"?: string | null,"criado_em"?: string,"endpoint"?: string | null,"id"?: string,"membro_id"?: string,"p256dh"?: string | null,"restaurante_id"?: string,"tipo"?: string,"token"?: string | null
                   }
                   Relationships: [
                     {

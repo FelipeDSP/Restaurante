@@ -4005,6 +4005,94 @@ begin
 end;
 $$;
 
+
+-- ======================================================================
+-- Avisos da equipe: o aparelho do app (FCM) ao lado do navegador (Web Push)
+-- ======================================================================
+do $$
+declare
+  a constant uuid := md5('brasa-espetinhos')::uuid;
+  b constant uuid := md5('burger-do-ze')::uuid;
+  v_garcom uuid;
+  v_caixa uuid;
+  v_outro uuid;
+  v_teste uuid;
+  v_sumiu boolean;
+  v_token constant text := repeat('t', 160);
+begin
+  perform pg_temp.admin();
+  select id into v_garcom from public.membros where restaurante_id = a and papel <> 'dono' order by nome limit 1;
+  select id into v_caixa from public.membros where restaurante_id = a and id <> v_garcom limit 1;
+  select id into v_outro from public.membros where restaurante_id = b limit 1;
+
+  -- A inscricao do navegador continua entrando como antes (tipo 'web' e o padrao): a migracao
+  -- nao pode ter quebrado quem ja usa o PWA.
+  insert into public.membros_avisos (restaurante_id, membro_id, endpoint, p256dh, auth)
+  values (a, v_garcom, 'https://fcm.googleapis.com/fcm/send/aaaaaaaaaaaaaaaaaa', repeat('k', 60), repeat('x', 20));
+  perform pg_temp.ok(
+    (select tipo = 'web' and token is null from public.membros_avisos where membro_id = v_garcom and endpoint is not null),
+    'avisos: inscricao do navegador continua valendo, como tipo web');
+
+  -- O aparelho com o app guarda so o token.
+  insert into public.membros_avisos (restaurante_id, membro_id, tipo, token) values (a, v_garcom, 'fcm', v_token);
+  perform pg_temp.ok(
+    (select count(*) = 2 from public.membros_avisos where membro_id = v_garcom),
+    'avisos: a mesma pessoa tem o navegador e o app ao mesmo tempo');
+
+  -- Meia linha de cada tipo nao existe: o banco recusa.
+  begin
+    insert into public.membros_avisos (restaurante_id, membro_id, tipo, token, endpoint)
+    values (a, v_caixa, 'fcm', repeat('m', 100), 'https://fcm.googleapis.com/fcm/send/bbbbbbbbbbbbbbbbbb');
+    perform pg_temp.ok(false, 'avisos: linha com token e endpoint e recusada');
+  exception when check_violation then
+    perform pg_temp.ok(true, 'avisos: linha com token e endpoint e recusada');
+  end;
+
+  begin
+    insert into public.membros_avisos (restaurante_id, membro_id, tipo) values (a, v_caixa, 'fcm');
+    perform pg_temp.ok(false, 'avisos: tipo fcm sem token e recusado');
+  exception when check_violation then
+    perform pg_temp.ok(true, 'avisos: tipo fcm sem token e recusado');
+  end;
+
+  -- Um aparelho avisa uma pessoa so: o celular que troca de dono move a inscricao, nao duplica.
+  -- Vale inclusive entre restaurantes diferentes (o dono com duas casas, o celular emprestado).
+  begin
+    insert into public.membros_avisos (restaurante_id, membro_id, tipo, token) values (b, v_outro, 'fcm', v_token);
+    perform pg_temp.ok(false, 'avisos: o mesmo token nao serve duas pessoas');
+  exception when unique_violation then
+    perform pg_temp.ok(true, 'avisos: o mesmo token nao serve duas pessoas');
+  end;
+
+  -- Tirou a pessoa da equipe, somem os avisos dela: o cascade da migracao antiga tem de valer
+  -- para a linha do app tambem. Numa pessoa criada aqui, e nao numa do seed: as do seed abriram
+  -- caixa e comanda nos blocos anteriores e nao podem ser apagadas -- e apagar o que este bloco
+  -- criou nao deixa estado sujo para ninguem.
+  -- `papel = 'equipe'` exige funcao (trigger `membros_funcao`): serve qualquer uma das que todo
+  -- restaurante ganha ao nascer.
+  insert into public.membros (restaurante_id, user_id, nome, papel, funcao_id)
+  select a, m.user_id, 'Aparelho de teste', 'equipe', (select id from public.funcoes where restaurante_id = a limit 1)
+  from public.membros m where m.restaurante_id = b limit 1
+  returning id into v_teste;
+  insert into public.membros_avisos (restaurante_id, membro_id, tipo, token) values (a, v_teste, 'fcm', repeat('c', 120));
+  delete from public.membros where id = v_teste;
+  v_sumiu := not exists (select 1 from public.membros_avisos where membro_id = v_teste);
+  perform pg_temp.ok(v_sumiu, 'avisos: sair da equipe apaga os aparelhos, inclusive os do app');
+
+  -- Ninguem da API le a tabela: endereco de aparelho nao e dado que precise estar ao alcance de
+  -- mais alguem, nem do dono. E nao e so a RLS que barra -- o grant foi revogado, entao a
+  -- consulta morre antes da policy. Vale conferir o grant, porque uma policy nova amanha nao pode
+  -- reabrir a tabela sozinha.
+  perform pg_temp.entrar('dono.brasa@exemplo.com');
+  begin
+    perform count(*) from public.membros_avisos;
+    perform pg_temp.ok(false, 'avisos: nem o dono le os aparelhos pela API');
+  exception when insufficient_privilege then
+    perform pg_temp.ok(true, 'avisos: nem o dono le os aparelhos pela API');
+  end;
+  perform pg_temp.admin();
+end;
+$$;
 select n, ok, teste from resultado order by n;
 select count(*) filter (where not ok) as falhas, count(*) as total from resultado;
 

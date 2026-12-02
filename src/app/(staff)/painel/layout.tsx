@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Globe, ShieldCheck } from "lucide-react";
+import { headers } from "next/headers";
 import Link from "next/link";
 
 import { AlertaPedidos } from "@/components/staff/alerta-pedidos";
@@ -8,6 +9,7 @@ import { MarcaRestaurante } from "@/components/staff/marca-restaurante";
 import { MenuUsuario } from "@/components/staff/menu-usuario";
 import { PreferenciaSom } from "@/components/staff/preferencia-som";
 import { carregarAssinatura } from "@/lib/assinatura";
+import { ehAppNativo } from "@/lib/app-nativo";
 import { chavePublicaAvisos } from "@/lib/avisos-equipe";
 import { ehAdminPlataforma, exigirAcesso, temPermissao } from "@/lib/auth/dal";
 import { lerModoSuporte } from "@/lib/auth/suporte";
@@ -78,13 +80,17 @@ export default async function PainelLayout({ children }: LayoutProps<"/painel">)
   const configuracoes = itensDeConfiguracao(acesso.papel, acesso.permissoes);
   const bloqueados = itensBloqueadosPeloPlano(acesso.papel, [...itens, ...configuracoes]);
   const delivery = acesso.permissoes.includes("delivery");
-  const [novos, naoLidas, assinatura, adminPlataforma, suporte] = await Promise.all([
+  const [novos, naoLidas, assinatura, adminPlataforma, suporte, cabecalhos] = await Promise.all([
     delivery ? contarPedidosNovos(acesso.restaurante.id) : 0,
     delivery ? contarMensagensNaoLidas(acesso.restaurante.id) : 0,
     acesso.papel === "dono" ? carregarAssinatura(acesso.restaurante.id) : null,
     ehAdminPlataforma(),
     lerModoSuporte(),
+    headers(),
   ]);
+  // Dentro do app nativo, o aviso do navegador não serve: o app registra o aparelho sozinho, pelo
+  // FCM. Mostrá-lo ali seria mandar a pessoa "adicionar à tela de início" um app já instalado.
+  const noApp = ehAppNativo(cabecalhos.get("user-agent"));
   const contadores = { "/painel/delivery": novos, "/painel/conversas": naoLidas };
   return (
     <div className="flex min-h-full flex-1 flex-col" style={estiloMarca(acesso.restaurante)}>
@@ -160,7 +166,9 @@ export default async function PainelLayout({ children }: LayoutProps<"/painel">)
           <AvisoAssinatura assinatura={assinatura} />
           {/* Quem é chamado pelo celular e está sem aviso nenhum: só para quem o servidor avisa
               (`PERMISSAO_DO_EVENTO` em src/lib/avisos.ts), senão seria cobrança sem motivo. */}
-          {temPermissao(acesso, "garcom_app", "delivery") ? <AvisoCelular chavePublica={chavePublicaAvisos()} /> : null}
+          {!noApp && temPermissao(acesso, "garcom_app", "delivery") ? (
+            <AvisoCelular chavePublica={chavePublicaAvisos()} />
+          ) : null}
           {/* No celular, espaço para a barra de abas do rodapé. */}
           <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col pb-20 lg:pb-0">
             <TopoConfiguracao itens={configuracoes} />
