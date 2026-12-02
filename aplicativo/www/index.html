@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>uau foods</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #2b1a12;
+        color: #fff8ef;
+        font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+        display: grid;
+        place-items: center;
+        text-align: center;
+      }
+      p {
+        margin: 0;
+        padding: 0 24px;
+        font-size: 15px;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Esta página quase nunca aparece. O Capacitor exige uma pasta web, mas o `server.url` carrega
+      o painel antes dela ser usada. Ela só entra em cena se o celular estiver sem internet na
+      abertura — e aí o que importa é dizer isso em vez de mostrar uma tela branca.
+      Sem botão de "tentar de novo": o app recarrega sozinho quando a conexão volta.
+    -->
+    <p>Sem internet agora.<br />Assim que a conexão voltar, o painel abre sozinho.</p>
+  </body>
+</html>

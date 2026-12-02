@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "187267066491",
+    "project_id": "uau-foods",
+    "storage_bucket": "uau-foods.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:187267066491:android:8893dbaeee88105f3390de",
+        "android_client_info": {
+          "package_name": "com.estudyou.uau.equipe"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvnuJ0g3YZH4rKP1sdUIMRFHXFj4-csmo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

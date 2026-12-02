@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // App de impressão (Electron) tem projeto próprio.
     "agente/**",
+    // App da equipe (Capacitor/Android) tem projeto próprio.
+    "aplicativo/**",
   ]),
 ]);
 

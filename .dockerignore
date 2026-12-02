@@ -12,4 +12,5 @@ npm-debug.log*
 Dockerfile
 .dockerignore
 agente
+aplicativo
 downloads

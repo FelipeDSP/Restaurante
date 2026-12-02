@@ -2,6 +2,9 @@
 
 # dependencies
 /node_modules
+# App da equipe (Capacitor) e app de impressão (Electron) têm os seus.
+aplicativo/node_modules
+agente/node_modules
 /.pnp
 .pnp.*
 .yarn/*

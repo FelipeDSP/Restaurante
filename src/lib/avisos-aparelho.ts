@@ -19,11 +19,59 @@ export type EstadoPush =
 
 const CHAVE_LOCAL = "avisos-equipe:endpoint";
 
+// Token do FCM que o app nativo escreve aqui (MainActivity.java). A ponte do Capacitor não entra
+// nisso de propósito: ela pode sumir depois de uma navegação para fora, e o aviso é o que não pode
+// depender da parte frágil. O nativo escreve; a página lê e registra com o próprio cookie.
+export const CHAVE_TOKEN_APP = "uau-app:token-fcm";
+// O nativo dispara este evento ao escrever, para a página não precisar de um recarregamento.
+export const EVENTO_TOKEN_APP = "uau-app:token";
+// O que já foi registrado neste aparelho, para não repetir o POST (e o aviso de teste) a cada tela.
+const CHAVE_TOKEN_REGISTRADO = "uau-app:token-registrado";
+
 export function lerEndpointLocal(): string | null {
   try {
     return localStorage.getItem(CHAVE_LOCAL);
   } catch {
     return null;
+  }
+}
+
+export function lerTokenDoApp(): string | null {
+  try {
+    return localStorage.getItem(CHAVE_TOKEN_APP);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Manda o token do aparelho para o servidor. Só repete o envio quando o token muda (reinstalação,
+ * limpeza de dados, rotação do Google) — senão cada abertura do app mandaria um aviso de teste.
+ */
+export async function registrarTokenDoApp(token: string): Promise<boolean> {
+  let jaRegistrado: string | null = null;
+  try {
+    jaRegistrado = localStorage.getItem(CHAVE_TOKEN_REGISTRADO);
+  } catch {
+    // armazenamento bloqueado: registra de novo, sem o aviso de teste
+  }
+  const novo = jaRegistrado !== token;
+  try {
+    const resposta = await fetch("/api/avisos/aparelho", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // Aviso de teste só quando é aparelho novo de verdade.
+      body: JSON.stringify({ token, teste: novo }),
+    });
+    if (!resposta.ok) return false;
+    try {
+      localStorage.setItem(CHAVE_TOKEN_REGISTRADO, token);
+    } catch {
+      // sem memória do que já foi registrado; no pior caso registra de novo
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 

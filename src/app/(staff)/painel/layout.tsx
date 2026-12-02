@@ -25,6 +25,7 @@ import { AvisoPronto } from "@/modulos/mesas/aviso-pronto";
 import { AvisoAssinatura } from "./aviso-assinatura";
 import { AvisoCelular } from "./aviso-celular";
 import { ChamarGarcom } from "./chamar-garcom";
+import { RegistrarAparelho } from "./registrar-aparelho";
 import { AbasSecao, BarraApp, MenuLateral, TituloGestao, TopoConfiguracao } from "./menu-painel";
 import { itensBloqueadosPeloPlano, itensDeConfiguracao, itensDoMenu } from "./navegacao";
 
@@ -95,6 +96,9 @@ export default async function PainelLayout({ children }: LayoutProps<"/painel">)
   return (
     <div className="flex min-h-full flex-1 flex-col" style={estiloMarca(acesso.restaurante)}>
       <PreferenciaSom preferencia={acesso.usuario.som} avisos={acesso.usuario.avisos} />
+      {/* No app nativo, registra este aparelho para a pessoa logada (o cookie é quem diz de quem
+          ele é). Fora do app não faz nada, então não custa nada. */}
+      {noApp ? <RegistrarAparelho /> : null}
       <header className="sticky top-0 z-10 bg-[var(--cor-primaria)] text-[var(--cor-primaria-contraste)] shadow-sm print:hidden">
         <div className="flex h-16 w-full items-center justify-between gap-3 px-4">
           <Link href="/painel" className="flex min-h-11 min-w-0 flex-1 items-center">

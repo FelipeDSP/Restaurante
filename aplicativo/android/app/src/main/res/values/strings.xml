@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">uau foods</string>
+    <string name="title_activity_main">uau foods</string>
+    <string name="package_name">com.estudyou.uau.equipe</string>
+    <string name="custom_url_scheme">com.estudyou.uau.equipe</string>
+</resources>
