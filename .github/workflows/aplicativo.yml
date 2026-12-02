@@ -20,8 +20,10 @@ on:
   # Para montar um APK novo sem precisar mexer em código.
   workflow_dispatch:
 
+# `contents: write` porque o APK é publicado num Release — é de lá que o site serve o download e
+# a atualização (src/lib/app-versao.ts).
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: aplicativo
@@ -83,6 +85,9 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # O número da execução vira o versionCode. É ele que o Android compara para saber o que
+          # é mais novo, e o que o app confere contra o site.
+          APP_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       # Conferência que vale o segundo que custa: um APK sem assinar instala uma vez e nunca mais
@@ -126,3 +131,24 @@ jobs:
           path: aplicativo/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      # O armazém do app. O site é só a fachada (`/downloads/app` e `/api/app/versao`), então o
+      # celular nunca fala com o GitHub — e trocar de armazém depois não mexe em nada instalado.
+      - name: Publicar a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ github.run_number }}
+        run: |
+          mkdir -p publicar
+          cp aplicativo/android/app/build/outputs/apk/release/*.apk publicar/uau-equipe.apk
+          cat > publicar/versao.json <<JSON
+          {"versionCode": $VERSAO, "versionName": "1.0.$VERSAO"}
+          JSON
+          cat publicar/versao.json
+          # `latest` é uma marca móvel: o endereço de download não muda a cada versão, então o
+          # link do painel e o do atualizador são sempre os mesmos.
+          gh release delete app-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create app-latest publicar/uau-equipe.apk publicar/versao.json \
+            --title "App da equipe 1.0.$VERSAO" \
+            --notes "APK assinado, montado pela execução #$VERSAO. Baixe em https://uau.estudyou.com/downloads/app" \
+            --latest

@@ -53,6 +53,9 @@ public class MainActivity extends BridgeActivity {
         Avisos.criarCanal(this);
         pedirPermissaoDeAviso();
         registrarNoFcm();
+        // Quase tudo do produto chega sozinho (a tela vem do site). Isto é só para quando a casca
+        // nativa muda — e evita que cada pessoa tenha de baixar um arquivo à mão.
+        Atualizacao.conferir(this);
     }
 
     /**

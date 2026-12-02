@@ -59,4 +59,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Android 13+ exige pedir; antes disso já vinha concedida (MainActivity.pedirPermissaoDeAviso). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- O app se atualiza sozinho (Atualizacao.java): baixa o APK novo e chama o instalador do
+         Android. A permissão é só o direito de PEDIR — quem confirma a instalação é sempre a
+         pessoa, numa tela do sistema. Sem isto, a equipe teria de baixar do GitHub a cada versão. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

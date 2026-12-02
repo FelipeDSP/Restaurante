@@ -13,8 +13,11 @@ android {
     defaultConfig {
         applicationId "com.estudyou.uau.equipe"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // O número da execução da CI vira a versão. É ele que o Android compara para saber o que
+        // é mais novo, e é ele que o app confere contra o site para oferecer a atualização.
+        // Fora da CI vale 1, só para dar para compilar na mão.
+        versionCode (System.getenv("APP_VERSION_CODE") ?: "1").toInteger()
+        versionName System.getenv("APP_VERSION_CODE") ? "1.0." + System.getenv("APP_VERSION_CODE") : "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

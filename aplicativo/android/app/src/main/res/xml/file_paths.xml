@@ -2,4 +2,7 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- Onde o APK da atualização é baixado (Atualizacao.java usa getExternalFilesDir). Sem esta
+         linha, entregar o arquivo ao instalador do Android lança IllegalArgumentException. -->
+    <external-files-path name="atualizacao" path="." />
 </paths>
