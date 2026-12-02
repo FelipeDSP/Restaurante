@@ -22,9 +22,39 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Assinatura do APK de release. O keystore NUNCA entra no repositório: a CI o escreve num
+    // arquivo temporário a partir de um segredo, e aponta estas variáveis para ele
+    // (.github/workflows/aplicativo.yml).
+    //
+    // Por que isto importa mais do que parece: o Android recusa atualizar um app quando a
+    // assinatura muda. Sem uma chave fixa, cada APK novo exige desinstalar o anterior — e some
+    // qualquer possibilidade de atualização automática.
+    signingConfigs {
+        release {
+            def arquivo = System.getenv("ANDROID_KEYSTORE_FILE")
+            if (arquivo) {
+                storeFile file(arquivo)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            minifyEnabled true
+            // Sem a chave (build de quem só quer compilar), sai um APK sem assinar em vez de o
+            // Gradle quebrar: quem precisa do APK instalável é a CI.
+            if (System.getenv("ANDROID_KEYSTORE_FILE")) {
+                signingConfig signingConfigs.release
+            }
+            // Encolhimento desligado **de propósito, por enquanto**. O Capacitor e o Firebase
+            // trazem as próprias regras de proguard, então em tese o R8 está coberto — mas este
+            // app não é compilado nem rodado por quem o escreve (sem JDK 21 e sem SDK aqui), e uma
+            // remoção indevida apareceria como "o app abre mas o aviso não chega", que é o bug
+            // mais difícil de achar à distância. Custa ~1 MB a mais num app de uso interno.
+            // Ligar depois que o aviso estiver provado em campo, e testar o APK de release antes.
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

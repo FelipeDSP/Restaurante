@@ -4,9 +4,11 @@
 # para a VPS a cada push, o app só muda quando a casca nativa muda. Por isso cada um escuta a sua
 # pasta e nenhum roda à toa.
 #
-# Nesta etapa o APK é **de depuração**: instala e roda, assinado com a chave de depuração do
-# próprio Android. É o suficiente para pôr no celular do garçom e ver o aviso chegando. A versão
-# assinada para distribuir ainda vai precisar de um keystore nos segredos do repositório.
+# O APK sai **assinado com a chave do projeto**, guardada nos segredos do repositório. Isso não é
+# detalhe de produção: o Android recusa atualizar um app quando a assinatura muda, e a chave de
+# depuração que o Gradle gera sozinha é **diferente a cada execução** num runner descartável — ou
+# seja, sem isto cada APK novo exigiria desinstalar o anterior, e não existiria atualização
+# automática nenhuma.
 name: Aplicativo
 
 on:
@@ -56,14 +58,48 @@ jobs:
         working-directory: aplicativo
         run: npx cap sync android
 
-      - name: Montar o APK
+      - name: Confere os segredos da assinatura
+        run: |
+          faltando=""
+          [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ] || faltando="$faltando ANDROID_KEYSTORE_BASE64"
+          [ -n "${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" ] || faltando="$faltando ANDROID_KEYSTORE_PASSWORD"
+          [ -n "${{ secrets.ANDROID_KEY_ALIAS }}" ] || faltando="$faltando ANDROID_KEY_ALIAS"
+          if [ -n "$faltando" ]; then
+            echo "::error::Configure em Settings > Secrets and variables > Actions:$faltando"
+            exit 1
+          fi
+
+      # Fora do repositório e fora do diretório do projeto: o keystore vive só enquanto este job
+      # roda, e o runner é descartado depois.
+      - name: Escrever o keystore
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/uau-foods.jks"
+          test -s "$RUNNER_TEMP/uau-foods.jks" || { echo "::error::keystore vazio — o segredo está correto?"; exit 1; }
+
+      - name: Montar o APK assinado
         working-directory: aplicativo/android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/uau-foods.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      # Conferência que vale o segundo que custa: um APK sem assinar instala uma vez e nunca mais
+      # atualiza, e o erro só apareceria no celular de alguém, semanas depois.
+      - name: Conferir que o APK está assinado
+        working-directory: aplicativo/android
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK: $apk"
+          assinaturas=$("$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk")
+          echo "$assinaturas" | grep -i "SHA-256 digest" || { echo "::error::APK sem assinatura"; exit 1; }
+          echo "$assinaturas"
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4
         with:
           name: uau-equipe-apk
-          path: aplicativo/android/app/build/outputs/apk/debug/*.apk
+          path: aplicativo/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
