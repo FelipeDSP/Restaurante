@@ -1,0 +1,197 @@
+# App nativo da equipe (plano)
+
+> **Status:** plano, nada construído ainda. Decidido em 02/12/2026; este documento é o combinado.
+> O que vale hoje no produto continua no `CLAUDE.md`; o porquê das decisões, em `docs/decisoes.md`.
+
+O painel da equipe é um PWA. O dono quer um app de verdade, porque no iPhone o aviso "chega só de
+algumas versões pra cima". Este documento diz o que o app resolve, **o que ele não resolve**, como
+construir e em que ordem.
+
+---
+
+## 1. A correção que muda a justificativa
+
+A primeira conta que fiz estava errada, e é melhor corrigir agora do que depois de três semanas de
+trabalho. Os números:
+
+| | Piso |
+|---|---|
+| Web Push no Safari (PWA, hoje) | **iOS 16.4** |
+| App Capacitor 9 (o que se constrói hoje) | **iOS 16.0** |
+
+E o teto de cada iPhone:
+
+| Aparelho | iOS máximo | Recebe aviso hoje, pelo PWA? |
+|---|---|---|
+| iPhone 6s, SE (1ª), 7 | 15.8 | **Nunca** |
+| iPhone 8, X | 16.7 | **Sim**, se atualizado e na tela de início |
+| iPhone XR/XS e mais novos | 17, 18, 26… | **Sim**, se na tela de início |
+
+Ou seja: **o app nativo moderno compra de 16.0 a 16.3 — uma fatia fina.** O iPhone 7 e mais velhos
+não recebem pelo PWA *e também não instalam um app Capacitor 9*. Para alcançá-los seria preciso
+Capacitor 7 (alvo iOS 14) ou app nativo escrito à mão com alvo antigo — âncora que não vale para
+um aparelho de 2016.
+
+**Então "o app abrange todos" não é verdade, e não é o motivo para fazê-lo.** O motivo verdadeiro é
+a *qualidade* do aviso, que vale em todo iPhone que o app suporta:
+
+- **Vibração.** O Safari nunca vibra. No app, vibra.
+- **Som próprio e alto.** O Web Push toca o som do sistema, no volume do sistema. Numa churrasqueira
+  ligada, isso não existe. O app toca o som da casa, e pode insistir.
+- **Sem o pedágio da tela de início.** Hoje, quem não faz os três toques não recebe nada — e é
+  disso que vem a maior parte da perda real, não da versão do iOS.
+- **Notificação "sensível ao tempo"**, que atravessa o modo foco.
+- **Tela acesa durante o serviço** (o Safari não tem Wake Lock).
+
+E o que já está no `main` (02/12, `<AvisoCelular>`) ataca a maior parte da perda de hoje sem app
+nenhum. Antes de começar a Fase 1, vale medir: **a maioria dos iPhones da equipe é 8 ou mais novo?**
+Se for, metade do problema se resolve com "atualize o iOS e instale na tela de início" — grátis.
+
+---
+
+## 2. Decidido
+
+- **Marca:** o app na loja leva a marca da **plataforma** ("uau foods"), como o "iFood para
+  Parceiros". Fura de propósito a regra de white label do `CLAUDE.md`, e está autorizado: é
+  ferramenta de trabalho da equipe, que o cliente final nunca vê. O site de delivery e o PWA do
+  cliente seguem white label.
+- **Um app só**, nunca um por restaurante (a pessoa entra e cai no restaurante dela, como hoje).
+- **Capacitor envolvendo o app Next.js que já existe.** Não reescrever em React Native: duplicaria
+  40 mil linhas para entregar o que o Capacitor entrega.
+- **Mora neste repositório**, numa pasta fora do build do Next, igual ao `agente/`: ignorada no
+  `tsconfig`, no `eslint` e no Docker.
+- **Android primeiro, por APK no próprio site** — o mesmo caminho do app de impressão. **O iPhone
+  só pela App Store**: TestFlight expira a cada 90 dias por build e não é canal de distribuição.
+
+---
+
+## 3. Arquitetura, e como não depender da parte frágil
+
+O app é Next.js com Server Components e Server Actions: **não dá para empacotar estático**. A
+WebView tem que carregar `https://uau.estudyou.com`, o que em Capacitor é `server.url` — e a
+própria documentação do Capacitor diz que `server.url` **não é para produção**.
+
+O risco concreto não é a tela: é a **ponte**. Em cima da ponte JS (`window.Capacitor`) é que o
+código web chamaria o plugin de push. Com `server.url` definido desde o início a ponte é injetada,
+mas há caso conhecido de ela **sumir** depois de uma navegação para fora (issue #8661) — e o painel
+tem links que saem (o "Meu site", o WhatsApp da ajuda).
+
+**Decisão: o aviso não passa pela ponte.** O lado nativo faz o registro e só *entrega* o resultado
+para a página:
+
+```
+app abre
+ └─ nativo pede permissão e registra no FCM        (código nativo, sem ponte)
+     └─ nativo escreve o token na WebView           (evaluateJavascript -> localStorage)
+         └─ a página lê e faz POST /api/avisos/aparelho  (cookie de sessão da própria página)
+             └─ servidor guarda o token no membro logado
+```
+
+Nada aqui depende de `window.Capacitor` existir. Se a ponte cair, o aviso continua funcionando —
+que é justamente o que não pode falhar. Plugins pela ponte ficam só para o que é dispensável
+(impressão Bluetooth, leitor de QR), e cada um degrada sozinho.
+
+O nativo também acrescenta um sufixo ao User-Agent (`uau-app/1.0 android`). Com isso o site sabe
+que está dentro do app e **esconde o `<AvisoCelular>`** e as instruções de tela de início.
+
+**Um canal de envio só: FCM.** O Firebase entrega para Android *e* para iPhone (sobe-se a chave
+APNs no Firebase). Então o servidor ganha uma integração, não duas, e um tipo de token só.
+
+### Banco
+
+`membros_avisos` hoje guarda inscrição Web Push (`endpoint`, `p256dh`, `auth`). O nativo tem só um
+token. Migração nova: tabela `membros_aparelhos` com `tipo` (`web` | `fcm`), `restaurante_id` not
+null, índice começando por `restaurante_id`, RLS como todas as outras — as regras do `CLAUDE.md`
+valem igual. `avisarMembro()` passa a varrer os dois tipos e a mandar por cada caminho.
+
+---
+
+## 4. O que só você pode criar (caminho crítico)
+
+Eu não consigo abrir contas. Nada da Fase 1 anda sem estes:
+
+| O quê | Custo | Para quê | Quando |
+|---|---|---|---|
+| **Projeto no Firebase** | grátis | `google-services.json` + chave do servidor (FCM). Push no Android **e** no iPhone. | antes da Fase 1 |
+| **Apple Developer Program** | US$ 99/ano | existir no iPhone, em qualquer forma. Inclui a chave APNs (.p8) que sobe no Firebase. | antes da Fase 3 |
+| Google Play Console | US$ 25, uma vez | **só** se quiser na loja do Android. O APK não precisa. | opcional |
+
+## 5. Ferramentas (e o que falta na sua máquina)
+
+Conferido em 02/12 no seu Windows:
+
+| | Precisa | Você tem |
+|---|---|---|
+| Node | 24+ | **24.13 ✅** |
+| JDK | **21** | **Java 8 ❌** |
+| Android SDK / Studio | 2026.1.4+ | **ausente ❌** |
+| Xcode (iOS) | 27+, só em macOS | **sem Mac ❌** |
+
+**Proposta: não instalar nada disso.** Montar o app na CI, como você já faz com a imagem Docker — o
+runner `ubuntu` do GitHub tem JDK e SDK do Android, e o `macos` tem Xcode. Isso também evita o
+"na minha máquina funciona" e mantém o padrão que o projeto já usa.
+
+E a distribuição do Android cai num caminho que **já existe**: o app de impressão é servido de um
+volume por `src/app/downloads/impressao/[arquivo]/route.ts`, fora da imagem. O APK entra do mesmo
+jeito, em `/downloads/app/`, com o painel mostrando "Baixar o app".
+
+---
+
+## 6. Fases
+
+### Fase 0 — Parar de perder aviso no PWA ✅ feito (02/12, `9781ae8`)
+`<AvisoCelular>` no topo do painel: botão que liga na hora, os três toques do "Adicionar à Tela de
+Início" no iPhone que precisa, e silêncio no iPhone que nunca vai receber.
+**Medir antes de seguir:** qual aparelho cada pessoa da equipe usa, e quantos são iPhone 7 ou mais
+velho.
+
+### Fase 1 — Android, por APK, sem loja
+1. `app/` com Capacitor 9, `server.url` apontando para o site, sufixo no User-Agent.
+2. Registro FCM no nativo + `localStorage` + `POST /api/avisos/aparelho`.
+3. Migração `membros_aparelhos` e `avisarMembro()` mandando pelos dois caminhos.
+4. Som próprio alto, vibração e canal de notificação de alta prioridade no Android.
+5. Tela acesa enquanto o app está aberto.
+6. Site esconde o `<AvisoCelular>` dentro do app.
+7. Workflow na CI montando o APK; rota `/downloads/app/` servindo do volume; link no painel.
+
+**Entrega:** garçom no Android instala pelo site e é chamado com som da casa e vibração, com o app
+fechado. Sem Apple, sem revisão, sem loja.
+
+### Fase 2 — Impressão Bluetooth do celular
+A peça que justifica a diretriz 4.2 da Apple *e* que vale por si: imprimir ESC/POS direto do
+celular, pela impressora Bluetooth. Hoje a impressão exige um **PC com Windows** ligado rodando o
+`agente/`. Reaproveita `src/lib/impressao/escpos.ts` inteiro — o que muda é só o transporte.
+
+**Entrega:** restaurante sem PC consegue imprimir. Some um item da instalação de cada cliente novo.
+
+### Fase 3 — iPhone e App Store
+Chave APNs no Firebase, build na CI em macOS, ficha na loja, submissão. A Fase 2 é o que sustenta
+a conversa sobre 4.2. Reservar tempo para **pelo menos uma rodada de reprovação**.
+
+### Fase 4 — Loja do Android (opcional)
+Mesma ficha, US$ 25. Vale quando a instalação por APK começar a dar suporte.
+
+---
+
+## 7. Riscos, sem maquiagem
+
+1. **Reprovação na 4.2.** É o risco real. Mitigado pela Fase 2 antes da submissão, não por texto
+   bonito na ficha.
+2. **`server.url` não é para produção.** Aceito consciente, com o aviso fora da ponte (§3). Se a
+   Apple ou o Capacitor fecharem essa porta, o caminho B é empacotar um app pequeno de verdade só
+   para as telas do garçom — e aí é React Native, com o custo que o §2 recusou.
+3. **Dois caminhos de aviso ao mesmo tempo** (Web Push e FCM) enquanto a equipe migra: o mesmo
+   celular pode acabar com os dois e receber em dobro. Resolver na Fase 1, pelo sufixo de
+   User-Agent (dentro do app, o site nem oferece o Web Push).
+4. **O app vira uma segunda coisa para manter.** Mitigado por ser WebView: a tela continua uma só.
+   Mas atualização de loja tem prazo, e o `agente/` já mostra que app instalado envelhece no campo.
+
+---
+
+## 8. Fora do escopo
+
+- **Modo offline** (continua fora, como no `CLAUDE.md`). WebView remota não funciona sem rede, igual
+  ao PWA de hoje. Se for virar requisito, a conversa é outra: é a reescrita do §2.
+- **App do cliente** (quem pede comida). O site continua PWA e white label — ali a marca do
+  restaurante é o produto, e um app por restaurante na loja é insustentável.
+- **Alcançar iPhone 7 e mais velhos** (§1). Para esses, a resposta é outro aparelho.

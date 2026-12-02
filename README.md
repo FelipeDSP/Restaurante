@@ -6,6 +6,7 @@ site de delivery e pedido pela mesa, com vários restaurantes no mesmo banco.
 - **Contexto e regras do projeto: `CLAUDE.md`** (leia antes de mexer)
 - Por que as coisas são como são: `docs/decisoes.md`
 - **Deploy (Coolify/Hostinger) e checklist de produção: `docs/deploy.md`**
+- App nativo da equipe, plano e fases: `docs/app-nativo.md`
 - Supabase existente no projeto temporário: `docs/supabase-existente.md`
 - Roteiro de construção do MVP (histórico): `docs/roteiro-mvp.md`
 
