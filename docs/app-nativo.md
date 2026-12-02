@@ -146,13 +146,31 @@ Início" no iPhone que precisa, e silêncio no iPhone que nunca vai receber.
 velho.
 
 ### Fase 1 — Android, por APK, sem loja
-1. `app/` com Capacitor 9, `server.url` apontando para o site, sufixo no User-Agent.
-2. Registro FCM no nativo + `localStorage` + `POST /api/avisos/aparelho`.
-3. Migração `membros_aparelhos` e `avisarMembro()` mandando pelos dois caminhos.
-4. Som próprio alto, vibração e canal de notificação de alta prioridade no Android.
-5. Tela acesa enquanto o app está aberto.
-6. Site esconde o `<AvisoCelular>` dentro do app.
-7. Workflow na CI montando o APK; rota `/downloads/app/` servindo do volume; link no painel.
+
+**Lado do servidor — feito** (02/12, `e109aeb`). Inerte até as variáveis do FCM existirem, então
+já está em produção sem mudar nada para ninguém:
+
+- ✅ `membros_avisos` com `tipo` (`web` | `fcm`) e `token`, restrição de coerência e token único no
+  sistema (migração `20261202120000_avisos_app_nativo`, **já aplicada em produção**).
+- ✅ `src/lib/avisos-fcm.ts`: JWT da conta de serviço, token de acesso em cache, envio com som,
+  vibração, prioridade alta e `interruption-level: time-sensitive` no iPhone.
+- ✅ `avisarMembro()` mandando pelos dois caminhos, cada linha pelo seu; inscrição morta (token
+  `UNREGISTERED`) sai do banco sozinha, como já era com o Web Push.
+- ✅ `POST/DELETE /api/avisos/aparelho`, autenticado pelo cookie da página.
+- ✅ `src/lib/app-nativo.ts` + layout e perfil escondendo o caminho do navegador dentro do app.
+- ✅ 7 testes novos em `supabase/tests/isolamento.sql` (519 no total, 0 falhas).
+
+**Falta — travado no Firebase:**
+
+1. ⛔ `app/` com Capacitor 9, `server.url` apontando para o site, sufixo no User-Agent.
+2. ⛔ Registro FCM em código nativo (Kotlin), token entregue à WebView por `evaluateJavascript`.
+3. ⛔ Canal de notificação "chamados" com o som `aviso` e vibração, no Android.
+4. ⛔ Tela acesa enquanto o app está aberto.
+5. ⛔ Workflow na CI montando o APK; rota `/downloads/app/` servindo do volume; link no painel.
+
+Os itens 1 a 4 precisam do `google-services.json`: sem ele o Gradle nem monta o projeto. E escrever
+Kotlin que não dá para compilar (esta máquina não tem JDK 21 nem SDK do Android) seria entregar
+código não verificado — por isso param aqui, e não por falta de decisão.
 
 **Entrega:** garçom no Android instala pelo site e é chamado com som da casa e vibração, com o app
 fechado. Sem Apple, sem revisão, sem loja.
