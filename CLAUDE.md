@@ -538,6 +538,14 @@ nível do app (`/algo`), acrescentar o nome lá numa migração.
 - Campos de valor selecionam o texto ao tocar (o "0,00" do troco não vira "0,00100").
 - Som dos avisos: `novoContextoDeSom()` e `tocarAlerta()` (`src/lib/som.ts`), com a preferência da
   pessoa (`<PreferenciaSom>` nos layouts do painel e da cozinha).
+- **Avisos no celular da equipe** (Web Push, `src/lib/avisos-equipe.ts`, tabela `membros_avisos`):
+  quem recebe cada evento está em `PERMISSAO_DO_EVENTO` (`src/lib/avisos.ts`). Ligar vale **por
+  aparelho**, não pela conta. O estado do aparelho e o liga/desliga ficam num módulo só,
+  `src/lib/avisos-aparelho.ts` (`estadoDoAparelho()`, `ligarAvisos()`, `desligarAvisos()`), usado
+  pela tela de Notificações e pelo `<AvisoCelular>` do layout do painel — duas cópias da detecção
+  acabariam discordando. **O iPhone tem teto:** Web Push só a partir do iOS 16.4 e só com o app na
+  tela de início; iOS anterior (iPhone 7 e mais velhos) não recebe de jeito nenhum, e aí o aviso
+  não insiste — diz que só a tela aberta avisa. Nunca há vibração nem som próprio no iPhone.
 - Seletor de produtos é um componente só: `<EscolherProdutos>`. A escolha fica num componente filho
   com `key` = lista salva, para nascer de novo depois de salvar.
 

@@ -8,6 +8,7 @@ import { useAcao } from "@/components/staff/acoes-cliente";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Avisos } from "@/lib/avisos";
+import { desligarAvisos, type EstadoPush, estadoDoAparelho, ligarAvisos } from "@/lib/avisos-aparelho";
 import { salvarNotificacoes } from "@/lib/auth/perfil-actions";
 import {
   definirAvisos,
@@ -22,45 +23,6 @@ import {
 import { cn } from "@/lib/utils";
 
 const NOMES_VOLUME: Record<Volume, string> = { baixo: "Baixo", medio: "Médio", alto: "Alto" };
-
-// Estado do aviso no celular (Web Push). Só existe no navegador, por isso o servidor desenha
-// "carregando" e o cliente lê o de verdade na hidratação.
-type EstadoPush = "carregando" | "sem-suporte" | "instalar-no-iphone" | "desligado" | "ligado" | "bloqueado";
-
-const CHAVE_LOCAL = "avisos-equipe:endpoint";
-const lerLocal = () => {
-  try {
-    return localStorage.getItem(CHAVE_LOCAL);
-  } catch {
-    return null;
-  }
-};
-const gravarLocal = (valor: string | null) => {
-  try {
-    if (valor === null) localStorage.removeItem(CHAVE_LOCAL);
-    else localStorage.setItem(CHAVE_LOCAL, valor);
-  } catch {
-    // modo anônimo/armazenamento bloqueado: só não lembra
-  }
-};
-
-// Chave pública VAPID (base64url) -> bytes, como o PushManager pede.
-function bytesDaChave(base64url: string) {
-  const base64 = (base64url + "=".repeat((4 - (base64url.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
-  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-}
-
-const ehIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
-// O Safari só entrega push para site adicionado à tela de início.
-const instalado = () => window.matchMedia("(display-mode: standalone)").matches || "standalone" in navigator;
-
-function estadoDoAparelho(): EstadoPush {
-  const suporta = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  if (!suporta) return ehIphone() ? "instalar-no-iphone" : "sem-suporte";
-  if (ehIphone() && !instalado()) return "instalar-no-iphone";
-  if (Notification.permission === "denied") return "bloqueado";
-  return lerLocal() && Notification.permission === "granted" ? "ligado" : "desligado";
-}
 
 // "Meu perfil" > Notificações, num cartão só: receber aviso no celular, tocar som, vibrar e qual
 // toque. Antes isso era uma aba própria com os oito acontecimentos listados um a um — detalhe que
@@ -92,59 +54,20 @@ export function Notificacoes({ som, avisos, chavePublica }: { som: PreferenciaDe
 
   async function ligarPush() {
     setOcupado(true);
-    try {
-      const permissao = await Notification.requestPermission();
-      if (permissao !== "granted") {
-        setMudadoPush(permissao === "denied" ? "bloqueado" : "desligado");
-        return;
-      }
-      const registro = await navigator.serviceWorker.register("/sw.js");
-      await navigator.serviceWorker.ready;
-      const inscricao =
-        (await registro.pushManager.getSubscription()) ??
-        (await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytesDaChave(chavePublica!) }));
-      const resposta = await fetch("/api/avisos/equipe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(inscricao.toJSON()),
-      });
-      if (!resposta.ok) {
-        const corpo = (await resposta.json().catch(() => null)) as { erro?: string } | null;
-        toast.error(corpo?.erro ?? "Não foi possível ligar os avisos.");
-        return;
-      }
-      gravarLocal(inscricao.endpoint);
-      setMudadoPush("ligado");
-      toast.success("Avisos ligados neste aparelho. Mandamos um de teste agora.", { duration: 8000 });
-    } catch {
-      toast.error("Não foi possível ligar os avisos neste navegador.");
-    } finally {
-      setOcupado(false);
-    }
+    const { estado, erro } = await ligarAvisos(chavePublica!);
+    setMudadoPush(estado);
+    if (erro) toast.error(erro);
+    else if (estado === "ligado") toast.success("Avisos ligados neste aparelho. Mandamos um de teste agora.", { duration: 8000 });
+    setOcupado(false);
   }
 
   async function desligarPush() {
     setOcupado(true);
-    try {
-      const registro = await navigator.serviceWorker.getRegistration();
-      const inscricao = await registro?.pushManager.getSubscription();
-      const endpoint = inscricao?.endpoint ?? lerLocal();
-      if (inscricao) await inscricao.unsubscribe();
-      if (endpoint) {
-        await fetch("/api/avisos/equipe", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ endpoint }),
-        });
-      }
-      gravarLocal(null);
-      setMudadoPush("desligado");
-      toast.info("Avisos desligados neste aparelho.");
-    } catch {
-      toast.error("Não foi possível desligar. Tente de novo.");
-    } finally {
-      setOcupado(false);
-    }
+    const { estado, erro } = await desligarAvisos();
+    setMudadoPush(estado);
+    if (erro) toast.error(erro);
+    else toast.info("Avisos desligados neste aparelho.");
+    setOcupado(false);
   }
 
   const opcao = (ativo: boolean) =>
@@ -192,6 +115,14 @@ export function Notificacoes({ som, avisos, chavePublica }: { som: PreferenciaDe
               <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
                 No iPhone é preciso adicionar o app à tela de início: Safari, botão Compartilhar, Adicionar à Tela de
                 Início. Depois abra por lá e volte aqui.
+              </p>
+            ) : null}
+            {/* iPhone anterior ao iOS 16.4: mandar instalar na tela de início seria mentira — o
+                Safari dessas versões não tem Web Push nenhum. Nesses aparelhos só a tela aberta avisa. */}
+            {push === "iphone-antigo" ? (
+              <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+                Este iPhone não recebe avisos com o app fechado: o iOS dele é anterior ao 16.4. Com a tela aberta, os
+                avisos continuam tocando.
               </p>
             ) : null}
             {push === "sem-suporte" ? (

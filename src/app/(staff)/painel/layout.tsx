@@ -8,6 +8,7 @@ import { MarcaRestaurante } from "@/components/staff/marca-restaurante";
 import { MenuUsuario } from "@/components/staff/menu-usuario";
 import { PreferenciaSom } from "@/components/staff/preferencia-som";
 import { carregarAssinatura } from "@/lib/assinatura";
+import { chavePublicaAvisos } from "@/lib/avisos-equipe";
 import { ehAdminPlataforma, exigirAcesso, temPermissao } from "@/lib/auth/dal";
 import { lerModoSuporte } from "@/lib/auth/suporte";
 import { sairDoSuporte } from "@/lib/auth/suporte-actions";
@@ -20,6 +21,7 @@ import { AvisoChamado } from "@/modulos/mesas/aviso-chamado";
 import { AvisoPedidoCliente } from "@/modulos/mesas/aviso-pedido-cliente";
 import { AvisoPronto } from "@/modulos/mesas/aviso-pronto";
 import { AvisoAssinatura } from "./aviso-assinatura";
+import { AvisoCelular } from "./aviso-celular";
 import { ChamarGarcom } from "./chamar-garcom";
 import { AbasSecao, BarraApp, MenuLateral, TituloGestao, TopoConfiguracao } from "./menu-painel";
 import { itensBloqueadosPeloPlano, itensDeConfiguracao, itensDoMenu } from "./navegacao";
@@ -156,6 +158,9 @@ export default async function PainelLayout({ children }: LayoutProps<"/painel">)
         <MenuLateral itens={itens} contadores={contadores} bloqueados={bloqueados} />
         <div className="flex min-w-0 flex-1 flex-col">
           <AvisoAssinatura assinatura={assinatura} />
+          {/* Quem é chamado pelo celular e está sem aviso nenhum: só para quem o servidor avisa
+              (`PERMISSAO_DO_EVENTO` em src/lib/avisos.ts), senão seria cobrança sem motivo. */}
+          {temPermissao(acesso, "garcom_app", "delivery") ? <AvisoCelular chavePublica={chavePublicaAvisos()} /> : null}
           {/* No celular, espaço para a barra de abas do rodapé. */}
           <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col pb-20 lg:pb-0">
             <TopoConfiguracao itens={configuracoes} />

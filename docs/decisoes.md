@@ -372,6 +372,27 @@ das últimas 3 h; a conferência de 30 s (e a volta da conexão) recupera mensag
 delivery pronto e cancelamento pelo cliente da última hora que o tempo real perdeu; o áudio é
 recriado ao voltar para a tela (o iPhone suspende ao bloquear).
 
+**02/12 — O aviso de que não há aviso sai de "Meu perfil" e vai para o topo do painel.** O dono
+contou que no iPhone o aviso chega "só de algumas versões pra cima". Conferido: Web Push no Safari
+existe a partir do **iOS 16.4** e **só para app na tela de início** — antes disso não existe, em
+nenhuma condição. Então havia duas perdas diferentes somadas: o aparelho que receberia e não
+estava instalado, e o aparelho que nunca vai receber. A instrução para instalar existia, mas
+dentro de *Meu perfil › Notificações*, que um garçom não abre: ele descobria que estava sem aviso
+quando o chamado não chegava.
+
+Agora `<AvisoCelular>` fica no layout do painel, só para quem o servidor avisa de verdade
+(`garcom_app` ou `delivery`), e diz o que dá para fazer naquele aparelho: um botão que liga na
+hora quando é só ligar, os três toques do "Adicionar à Tela de Início" quando é iPhone fora da
+tela de início, e — no iPhone anterior ao 16.4 — **nada**, porque insistir num caminho que não
+existe é pior que silêncio (lá o cartão de Notificações explica que só a tela aberta avisa).
+Fecha com o X e volta na sessão seguinte, não para sempre: ficar sem aviso é caro demais para
+um "não me mostre mais". A detecção foi para `src/lib/avisos-aparelho.ts` para a tela de
+Notificações e o aviso não discordarem.
+
+Isso **não substitui o app nativo**: o teto do iPhone (sem vibração, sem som próprio, sem alerta
+insistente, e nada antes do 16.4) continua de pé, e abranger todos os aparelhos só é possível com
+app na App Store. É o que para de perder aviso enquanto o app não existe.
+
 ## Segurança
 
 **16/10 — Revisão de papéis** (migração `endurecer_papeis`). Pedido não muda depois de criado;
