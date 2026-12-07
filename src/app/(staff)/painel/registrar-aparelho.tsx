@@ -17,21 +17,40 @@ export function RegistrarAparelho() {
   useEffect(() => {
     let cancelado = false;
 
-    const registrar = () => {
+    // O Capacitor repassa o console da página para o log do Android (tag `Capacitor/Console`),
+    // então estas linhas são lidas com o celular no cabo — inclusive em build de release, onde a
+    // depuração da WebView não existe. Só aparecem dentro do app: fora dele este componente nem
+    // é montado. Foi a falta disto que fez o registro falhar em silêncio por uma tarde.
+    const diga = (texto: string) => console.info("[uau-app] " + texto);
+    diga("registro do aparelho: componente montado");
+
+    const registrar = async () => {
       const token = lerTokenDoApp();
-      if (!token || cancelado) return;
-      // Falha aqui é silenciosa de propósito: o aviso na tela continua funcionando, e a próxima
-      // abertura do app tenta de novo. Um toast de erro no meio do serviço não ajuda ninguém.
-      void registrarTokenDoApp(token);
+      if (cancelado) return;
+      if (!token) {
+        diga("registro do aparelho: o lado nativo ainda não entregou o token");
+        return;
+      }
+      // Falha aqui é silenciosa para quem usa: o aviso na tela continua funcionando e a próxima
+      // abertura tenta de novo. Um toast de erro no meio do serviço não ajuda ninguém — mas o log
+      // precisa dizer o que houve.
+      const r = await registrarTokenDoApp(token);
+      if (cancelado) return;
+      diga(
+        r.ok
+          ? "registro do aparelho: OK (" + r.status + ")"
+          : "registro do aparelho: FALHOU status=" + r.status + " " + (r.erro ?? ""),
+      );
     };
 
     // O token costuma já estar ali quando a página carrega; o evento cobre a primeira abertura,
     // em que o nativo ainda está pedindo o token ao Firebase.
-    registrar();
-    window.addEventListener(EVENTO_TOKEN_APP, registrar);
+    const aoAvisar = () => void registrar();
+    aoAvisar();
+    window.addEventListener(EVENTO_TOKEN_APP, aoAvisar);
     return () => {
       cancelado = true;
-      window.removeEventListener(EVENTO_TOKEN_APP, registrar);
+      window.removeEventListener(EVENTO_TOKEN_APP, aoAvisar);
     };
   }, []);
 

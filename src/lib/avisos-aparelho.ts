@@ -48,7 +48,9 @@ export function lerTokenDoApp(): string | null {
  * Manda o token do aparelho para o servidor. Só repete o envio quando o token muda (reinstalação,
  * limpeza de dados, rotação do Google) — senão cada abertura do app mandaria um aviso de teste.
  */
-export async function registrarTokenDoApp(token: string): Promise<boolean> {
+export type ResultadoRegistro = { ok: boolean; status: number | null; erro?: string };
+
+export async function registrarTokenDoApp(token: string): Promise<ResultadoRegistro> {
   let jaRegistrado: string | null = null;
   try {
     jaRegistrado = localStorage.getItem(CHAVE_TOKEN_REGISTRADO);
@@ -62,16 +64,22 @@ export async function registrarTokenDoApp(token: string): Promise<boolean> {
       headers: { "Content-Type": "application/json" },
       // Aviso de teste só quando é aparelho novo de verdade.
       body: JSON.stringify({ token, teste: novo }),
+      // Explícito, e não pelo padrão: é o cookie da sessão que diz de quem é o aparelho, e um
+      // envio sem ele vira 401 silencioso — que foi exatamente onde a investigação travou.
+      credentials: "same-origin",
     });
-    if (!resposta.ok) return false;
+    if (!resposta.ok) {
+      const corpo = (await resposta.json().catch(() => null)) as { erro?: string } | null;
+      return { ok: false, status: resposta.status, erro: corpo?.erro };
+    }
     try {
       localStorage.setItem(CHAVE_TOKEN_REGISTRADO, token);
     } catch {
       // sem memória do que já foi registrado; no pior caso registra de novo
     }
-    return true;
-  } catch {
-    return false;
+    return { ok: true, status: resposta.status };
+  } catch (erro) {
+    return { ok: false, status: null, erro: erro instanceof Error ? erro.message : "falha de rede" };
   }
 }
 
