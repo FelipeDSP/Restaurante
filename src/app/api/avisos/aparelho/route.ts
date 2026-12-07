@@ -39,9 +39,16 @@ async function membroDaSessao() {
 const resposta = (status: number, erro?: string) => (erro ? Response.json({ erro }, { status }) : new Response(null, { status }));
 
 export async function POST(request: Request) {
+  // Respostas separadas de propósito. Antes as três causas davam o mesmo 404, e quando o aviso não
+  // chegava no celular não havia como saber se faltava chave no servidor ou sessão no aparelho —
+  // custou uma tarde de investigação. Nenhuma delas conta segredo: dizem só se este servidor sabe
+  // mandar aviso e se quem perguntou está logado.
+  if (!fcmConfigurado() || !createAdminClient()) {
+    return resposta(503, "Este servidor não está configurado para avisar pelo app.");
+  }
   const membro = await membroDaSessao();
   const admin = createAdminClient();
-  if (!membro || !admin || !fcmConfigurado()) return resposta(404, "Avisos indisponíveis.");
+  if (!membro || !admin) return resposta(401, "Entre na sua conta para receber avisos neste aparelho.");
 
   const dados = corpoPost.safeParse(await request.json().catch(() => null));
   if (!dados.success) return resposta(400, "Este aparelho não pode receber avisos.");
