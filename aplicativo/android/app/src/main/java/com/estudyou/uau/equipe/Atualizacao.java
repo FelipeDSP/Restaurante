@@ -18,11 +18,11 @@ import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 
 /**
  * "Tem versão nova? Quer atualizar?"
@@ -74,10 +74,15 @@ final class Atualizacao {
                     return;
                 }
                 atividade.runOnUiThread(() -> perguntar(atividade, disponivel, nome, url));
-            } catch (Exception erro) {
-                // Atualização é conveniência: falhar aqui não pode atrapalhar quem está no meio do
-                // serviço. Tenta de novo na próxima abertura.
-                Log.i(TAG, "não deu para conferir a versão: " + erro.getMessage());
+            } catch (Throwable erro) {
+                // `Throwable`, não `Exception`: foi isto que deixou um `NoSuchMethodError` derrubar
+                // o app inteiro num Galaxy S9. Erro de API que não existe no Android do aparelho é
+                // `Error`, não `Exception`, e passava direto pelo catch antigo — numa thread, isso
+                // mata o processo.
+                //
+                // A atualização é conveniência; o app é o trabalho da pessoa. Nada daqui pode
+                // atrapalhar quem está no meio do serviço: falhou, tenta na próxima abertura.
+                Log.w(TAG, "não deu para conferir a versão: " + erro, erro);
             }
         }).start();
     }
@@ -92,11 +97,29 @@ final class Atualizacao {
                 return null;
             }
             try (InputStream entrada = conexao.getInputStream()) {
-                return new JSONObject(new String(entrada.readAllBytes(), StandardCharsets.UTF_8));
+                return new JSONObject(lerTudo(entrada));
             }
         } finally {
             conexao.disconnect();
         }
+    }
+
+    /**
+     * Lê o corpo da resposta no braço.
+     *
+     * `InputStream.readAllBytes()` seria uma linha — mas só existe a partir do **Android 13**, e o
+     * `minSdk` deste app é 26. O compilador aceita e o celular derruba o app na hora de rodar, que
+     * foi exatamente o que aconteceu num Galaxy S9 com Android 10.
+     */
+    private static String lerTudo(InputStream entrada) throws Exception {
+        ByteArrayOutputStream saida = new ByteArrayOutputStream();
+        byte[] pedaco = new byte[4096];
+        int lidos;
+        // Resposta de versão é minúscula; o teto evita que uma resposta errada encha a memória.
+        while ((lidos = entrada.read(pedaco)) != -1 && saida.size() < 64 * 1024) {
+            saida.write(pedaco, 0, lidos);
+        }
+        return saida.toString("UTF-8");
     }
 
     private static void perguntar(Activity atividade, int codigo, String nome, String url) {
@@ -144,25 +167,29 @@ final class Atualizacao {
         atividade.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(BAIXANDO, id).apply();
         Toast.makeText(atividade, "Baixando a atualização...", Toast.LENGTH_SHORT).show();
 
-        atividade.registerReceiver(
-            new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context contexto, Intent intent) {
-                    long terminado = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-                    if (terminado != id) {
-                        return;
-                    }
-                    contexto.unregisterReceiver(this);
-                    if (baixouBem(gerente, id)) {
-                        instalar(atividade);
-                    } else {
-                        Toast.makeText(atividade, "Não deu para baixar a atualização.", Toast.LENGTH_LONG).show();
-                    }
+        BroadcastReceiver aoTerminar = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context contexto, Intent intent) {
+                long terminado = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (terminado != id) {
+                    return;
                 }
-            },
-            new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            Context.RECEIVER_EXPORTED
-        );
+                contexto.unregisterReceiver(this);
+                if (baixouBem(gerente, id)) {
+                    instalar(atividade);
+                } else {
+                    Toast.makeText(atividade, "Não deu para baixar a atualização.", Toast.LENGTH_LONG).show();
+                }
+            }
+        };
+        IntentFilter quandoBaixar = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        // A versão com `flags` só existe a partir do Android 13, e no 13+ ela é obrigatória para
+        // receptor de evento do sistema. Chamar a nova num Android 10 derruba o app.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            atividade.registerReceiver(aoTerminar, quandoBaixar, Context.RECEIVER_EXPORTED);
+        } else {
+            atividade.registerReceiver(aoTerminar, quandoBaixar);
+        }
     }
 
     private static boolean baixouBem(DownloadManager gerente, long id) {

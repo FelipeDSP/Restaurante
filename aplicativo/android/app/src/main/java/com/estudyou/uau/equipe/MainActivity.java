@@ -107,15 +107,23 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void registrarNoFcm() {
-        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(tarefa -> {
-            if (!tarefa.isSuccessful() || tarefa.getResult() == null) {
-                // Sem token hoje não é motivo para travar nada: o painel continua funcionando e o
-                // aviso toca enquanto a tela está aberta. Na próxima abertura tenta de novo.
-                Log.w(TAG, "FCM não devolveu token", tarefa.getException());
-                return;
-            }
-            entregarTokenParaAPagina(tarefa.getResult());
-        });
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(tarefa -> {
+                if (!tarefa.isSuccessful() || tarefa.getResult() == null) {
+                    // Sem token hoje não é motivo para travar nada: o painel continua funcionando e
+                    // o aviso toca enquanto a tela está aberta. Na próxima abertura tenta de novo.
+                    Log.w(TAG, "FCM não devolveu token", tarefa.getException());
+                    return;
+                }
+                // Registrar o sucesso, e não só a falha: sem esta linha não há como distinguir
+                // "funcionou" de "nunca rodou" ao ler o log de um celular de verdade — que foi
+                // exatamente onde eu fiquei preso.
+                Log.i(TAG, "FCM devolveu token (" + tarefa.getResult().length() + " caracteres)");
+                entregarTokenParaAPagina(tarefa.getResult());
+            });
+        } catch (Throwable erro) {
+            Log.w(TAG, "não deu para pedir o token do FCM: " + erro, erro);
+        }
     }
 
     /**
@@ -132,6 +140,7 @@ public class MainActivity extends BridgeActivity {
                 Log.w(TAG, "WebView ainda não existe; o token vai na próxima abertura");
                 return;
             }
+            Log.i(TAG, "entregando o token para a página");
             // O token do FCM é alfanumérico com ':', '_' e '-'. Mesmo assim vai como literal
             // escapado: nada vindo de fora é concatenado cru em JavaScript.
             String seguro = token.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "");
